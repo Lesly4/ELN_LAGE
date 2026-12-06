@@ -12,9 +12,12 @@ from html.parser import HTMLParser
 
 import nh3
 
-ALLOWED_TAGS = {"p", "br", "strong", "b", "em", "i", "u", "s", "span", "ol", "ul", "li", "blockquote"}
+ALLOWED_TAGS = {
+    "p", "br", "strong", "b", "em", "i", "u", "s", "span", "ol", "ul", "li", "blockquote",
+    "table", "thead", "tbody", "tr", "td", "th",  # tables (Quill writes data-row on rows and cells)
+}
 # "class" is not listed here: nh3 checks classes separately (ALLOWED_CLASSES).
-ALLOWED_ATTRIBUTES = {"*": {"style"}, "li": {"data-list"}}
+ALLOWED_ATTRIBUTES = {"*": {"style"}, "li": {"data-list"}, "tr": {"data-row"}, "td": {"data-row"}, "th": {"data-row"}}
 # Quill expresses fonts, sizes, alignment and indentation with CSS classes.
 QUILL_CLASSES = {
     "ql-font-serif", "ql-font-monospace",
@@ -28,7 +31,7 @@ ALLOWED_STYLES = {"color", "background-color"}
 
 
 def looks_like_html(text):
-    return bool(re.match(r"\s*<(p|ol|ul|blockquote|br)[\s>/]", text or ""))
+    return bool(re.match(r"\s*<(p|ol|ul|blockquote|br|table)[\s>/]", text or ""))
 
 
 def sanitize(value):
@@ -56,10 +59,21 @@ class _TextExtractor(HTMLParser):
         super().__init__()
         self.parts = []
         self.counters = {}  # numbering per indentation level of the current list
+        self.first_cell = False
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
-        if tag in ("ol", "ul"):
+        # Tables become one line per row, cells separated by " | ".
+        if tag == "table":
+            self.parts.append("\n")
+        elif tag == "tr":
+            self.parts.append("\n")
+            self.first_cell = True
+        elif tag in ("td", "th"):
+            if not self.first_cell:
+                self.parts.append(" | ")
+            self.first_cell = False
+        elif tag in ("ol", "ul"):
             self.counters = {}
         elif tag == "li":
             # Quill 2 writes both kinds of list as <ol><li data-list="bullet|ordered">
@@ -76,6 +90,10 @@ class _TextExtractor(HTMLParser):
         elif tag == "br":
             self.parts.append("\n")
         elif tag in ("p", "blockquote"):
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag == "table":
             self.parts.append("\n")
 
     def handle_data(self, data):

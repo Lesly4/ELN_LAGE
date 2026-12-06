@@ -530,3 +530,30 @@ class TrashTests(TestCase):
         self.trash()
         new = Experiment.objects.create(title="New", responsible=self.user, created_by=self.user)
         self.assertNotEqual(new.identifier, self.experiment.identifier)
+
+
+class RichTextTableTests(TestCase):
+    TABLE = ('<table><tbody><tr><td data-row="r1">Sample</td><td data-row="r1">Dose (uM)</td></tr>'
+             '<tr><td data-row="r2" onclick="evil()">S1</td><td data-row="r2">800</td></tr></tbody></table>')
+
+    def test_tables_are_kept_and_cleaned(self):
+        clean = sanitize("<p>Doses:</p>" + self.TABLE)
+        self.assertIn('<td data-row="r1">Sample</td>', clean)
+        self.assertNotIn("onclick", clean)
+
+    def test_entry_starting_with_a_table_is_recognised_as_html(self):
+        self.assertTrue(sanitize(self.TABLE).startswith("<table>"))
+
+    def test_to_text_writes_one_line_per_row(self):
+        self.assertEqual(to_text("<p>Doses:</p>" + self.TABLE + "<p>end</p>"),
+                         "Doses:\n\nSample | Dose (uM)\nS1 | 800\n\nend")
+
+    def test_table_in_exports(self):
+        user = User.objects.create_user("ivy", password="pw-test-123")
+        self.client.force_login(user)
+        exp = Experiment.objects.create(title="E", responsible=user, created_by=user)
+        Entry.objects.create(experiment=exp, author=user, content=sanitize(self.TABLE))
+        data = self.client.get(reverse("experiments:export", args=[exp.pk, "json"])).json()
+        self.assertEqual(data["entries"][0]["content"], "Sample | Dose (uM)\nS1 | 800")
+        self.assertIn("<table>", data["entries"][0]["content_html"])
+        self.assertEqual(self.client.get(reverse("experiments:export", args=[exp.pk, "pdf"])).status_code, 200)

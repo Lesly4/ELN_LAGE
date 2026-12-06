@@ -554,3 +554,25 @@ setting" button copies `formset.empty_form` and increases `TOTAL_FORMS`
 **Known gaps / next ideas (guesses):** no history when settings are edited
 (like samples); units are free text; a "copy settings from the last use"
 button would save typing for routine imaging.
+
+## Step 17. Tables in entries
+
+**Toolbar.** The table button (grid icon) opens a size picker: hover to choose
+rows × columns (up to 8 × 8), click to insert. When the cursor is inside a
+table, extra buttons appear: insert a row above/below, a column left/right,
+delete the row, the column or the whole table. **Tab** moves to the next cell.
+
+**How.** Quill 2 has a built-in `table` module (`modules: { table: true }`) with
+`insertTable(rows, cols)`, `insertRowBelow()`, `deleteColumn()`... It has no
+toolbar buttons, so `static/js/richtext.js` adds custom buttons with
+*handlers* (functions called on click) and shows the row/column buttons only
+when `getTable(selection)` finds a table.
+
+**Server side.** `experiments/richtext.py` now allows `table`, `tbody`, `tr`,
+`td` (and the `data-row` attribute Quill uses to know which cells form a row).
+Everything else is still removed. The plain-text version (JSON `content`, PDF)
+writes one line per row with cells separated by ` | `.
+
+**Limits of Quill's table module (facts, Quill 2.0.3):** no merged cells, no
+real header row (the first row is only *styled* as a header by our CSS), one
+line of text per cell. The PDF shows tables as text lines, not drawn tables.
