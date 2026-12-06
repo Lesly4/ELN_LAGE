@@ -36,6 +36,13 @@
         {% endfor %}
       </nav>
       {% endif %}
+      {# Trash bin: deleted experiments wait here until the trash is emptied. #}
+      <nav class="sidebar-nav sidebar-trash">
+        <a class="{% if url == 'trash' %}active{% endif %}" href="{% url 'experiments:trash' %}">
+          <i class="bi bi-trash3"></i> Trash
+          {% if trash_count %}<span class="sidebar-count">{{ trash_count }}</span>{% endif %}
+        </a>
+      </nav>
       {% if user.is_staff %}
       <div class="sidebar-section">Administration</div>
       <nav class="sidebar-nav"><a href="{% url 'admin:index' %}"><i class="bi bi-gear"></i> Admin site</a></nav>

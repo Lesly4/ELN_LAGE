@@ -192,7 +192,7 @@ class ExperimentChildMixin(LoginRequiredMixin):
 
     def get_queryset(self):
         # Restricting to this experiment means a wrong URL gives 404, not someone else's data.
-        return self.model.objects.filter(experiment_id=self.kwargs["pk"])
+        return self.model.objects.filter(experiment_id=self.kwargs["pk"], experiment__is_deleted=False)
 
     def get_object(self, queryset=None):
         return get_object_or_404(self.get_queryset(), pk=self.kwargs["child_pk"])
@@ -237,7 +237,7 @@ class EntryDeleteView(LoginRequiredMixin, View):
     template_name = "experiments/confirm_delete.html"
 
     def dispatch(self, request, *args, **kwargs):
-        self.entry = get_object_or_404(Entry.objects.active(), experiment_id=kwargs["pk"], pk=kwargs["child_pk"])
+        self.entry = get_object_or_404(Entry.objects.active(), experiment__is_deleted=False, experiment_id=kwargs["pk"], pk=kwargs["child_pk"])
         return super().dispatch(request, *args, **kwargs)
 
     def get(self, request, *args, **kwargs):
@@ -283,7 +283,7 @@ class SampleDeleteView(LoginRequiredMixin, View):
     template_name = "experiments/confirm_delete.html"
 
     def dispatch(self, request, *args, **kwargs):
-        self.sample = get_object_or_404(Sample, experiment_id=kwargs["pk"], pk=kwargs["child_pk"])
+        self.sample = get_object_or_404(Sample, experiment__is_deleted=False, experiment_id=kwargs["pk"], pk=kwargs["child_pk"])
         return super().dispatch(request, *args, **kwargs)
 
     def get(self, request, *args, **kwargs):
@@ -351,7 +351,7 @@ class AttachmentDownloadView(LoginRequiredMixin, View):
     """Send a file only to logged-in users. ?inline=1 displays safe images in the page."""
 
     def get(self, request, pk, child_pk):
-        attachment = get_object_or_404(Attachment.objects.active(), experiment_id=pk, pk=child_pk)
+        attachment = get_object_or_404(Attachment.objects.active(), experiment__is_deleted=False, experiment_id=pk, pk=child_pk)
         try:
             handle = attachment.file.open("rb")
         except FileNotFoundError:
@@ -369,7 +369,7 @@ class AttachmentDeleteView(LoginRequiredMixin, View):
     template_name = "experiments/confirm_delete.html"
 
     def dispatch(self, request, *args, **kwargs):
-        self.attachment = get_object_or_404(Attachment.objects.active(), experiment_id=kwargs["pk"], pk=kwargs["child_pk"])
+        self.attachment = get_object_or_404(Attachment.objects.active(), experiment__is_deleted=False, experiment_id=kwargs["pk"], pk=kwargs["child_pk"])
         return super().dispatch(request, *args, **kwargs)
 
     def get(self, request, *args, **kwargs):
@@ -409,3 +409,101 @@ class AttachmentUpdateView(ExperimentChildMixin, UpdateView):
 
     def get_success_url(self):
         return f"{self.object.experiment.get_absolute_url()}#files"
+
+
+# ---------------------------------------------------------------------------
+# Trash bin for experiments
+# ---------------------------------------------------------------------------
+# "Move to trash" only hides an experiment (is_deleted=True). It can be restored
+# until it is deleted permanently, one by one or by emptying the trash. Only then
+# are the rows removed from the database and the files removed from disk.
+
+
+def delete_permanently(experiments):
+    """Delete experiments with everything they contain, files on disk included."""
+    experiments = list(experiments)
+    files = [a.file for a in Attachment.objects.filter(experiment__in=experiments) if a.file]
+    with transaction.atomic():
+        # An entry can amend another entry, and that link is PROTECTed so that an
+        # amended entry is never deleted by accident. Here every entry of these
+        # experiments goes away, so we first cut those links, then delete.
+        Entry.objects.filter(experiment__in=experiments).update(amends=None)
+        for experiment in experiments:
+            experiment.delete()  # cascades to samples, entries, files, revisions
+        # Remove files only once the database deletion is committed: if it fails,
+        # the rows are kept and their files must still exist.
+        transaction.on_commit(lambda: [f.storage.delete(f.name) for f in files])
+    return len(experiments)
+
+
+class ExperimentMoveToTrashView(LoginRequiredMixin, View):
+    template_name = "experiments/confirm_trash.html"
+
+    def dispatch(self, request, *args, **kwargs):
+        self.experiment = get_object_or_404(Experiment, pk=kwargs["pk"])  # active only
+        return super().dispatch(request, *args, **kwargs)
+
+    def get(self, request, *args, **kwargs):
+        return render(request, self.template_name, {"experiment": self.experiment})
+
+    def post(self, request, *args, **kwargs):
+        self.experiment.move_to_trash(request.user)
+        messages.success(request, f"{self.experiment.identifier} moved to the trash. You can restore it from there.")
+        return redirect("experiments:list")
+
+
+class TrashListView(LoginRequiredMixin, ListView):
+    template_name = "experiments/trash.html"
+    context_object_name = "experiments"
+
+    def get_queryset(self):
+        return (
+            Experiment.all_objects.in_trash()
+            .select_related("deleted_by", "responsible")
+            .annotate(
+                entry_count=Count("entries", distinct=True),
+                file_count=Count("attachments", distinct=True),
+            )
+            .order_by("-deleted_at")
+        )
+
+
+class TrashedExperimentMixin(LoginRequiredMixin):
+    def dispatch(self, request, *args, **kwargs):
+        self.experiment = get_object_or_404(Experiment.all_objects.in_trash(), pk=kwargs["pk"])
+        return super().dispatch(request, *args, **kwargs)
+
+
+class ExperimentRestoreView(TrashedExperimentMixin, View):
+    def post(self, request, *args, **kwargs):
+        self.experiment.restore()
+        messages.success(request, f"{self.experiment.identifier} restored.")
+        return redirect(self.experiment.get_absolute_url())
+
+
+class ExperimentDeletePermanentlyView(TrashedExperimentMixin, View):
+    template_name = "experiments/confirm_trash.html"
+
+    def get(self, request, *args, **kwargs):
+        return render(request, self.template_name, {"experiment": self.experiment, "permanent": True})
+
+    def post(self, request, *args, **kwargs):
+        label = str(self.experiment)
+        delete_permanently([self.experiment])
+        messages.success(request, f"{label} deleted permanently.")
+        return redirect("experiments:trash")
+
+
+class EmptyTrashView(LoginRequiredMixin, View):
+    template_name = "experiments/confirm_trash.html"
+
+    def get(self, request, *args, **kwargs):
+        experiments = Experiment.all_objects.in_trash().order_by("identifier")
+        if not experiments:
+            return redirect("experiments:trash")
+        return render(request, self.template_name, {"experiments": experiments, "empty_trash": True})
+
+    def post(self, request, *args, **kwargs):
+        n = delete_permanently(Experiment.all_objects.in_trash())
+        messages.success(request, f"Trash emptied: {n} experiment{'s' if n != 1 else ''} deleted permanently.")
+        return redirect("experiments:trash")

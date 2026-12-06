@@ -439,3 +439,94 @@ class RichTextTests(TestCase):
         })
         self.assertContains(response, "Please write something")
         self.assertFalse(exp.entries.exists())
+
+
+# ---------------------------------------------------------------------------
+# Trash bin
+# ---------------------------------------------------------------------------
+import os
+
+from .models import EntryRevision
+
+TRASH_MEDIA = tempfile.mkdtemp()
+
+
+@override_settings(MEDIA_ROOT=TRASH_MEDIA)
+class TrashTests(TestCase):
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(TRASH_MEDIA, ignore_errors=True)
+        super().tearDownClass()
+
+    def setUp(self):
+        self.user = User.objects.create_user("gil", password="pw-test-123")
+        self.client.force_login(self.user)
+        self.experiment = Experiment.objects.create(title="Old test", responsible=self.user, created_by=self.user)
+        self.entry = Entry.objects.create(experiment=self.experiment, author=self.user, content="x")
+        self.client.post(reverse("experiments:attachment_upload", args=[self.experiment.pk]),
+                         {"files": [SimpleUploadedFile("d.csv", b"1,2")], "category": "raw_data", "description": ""})
+        self.attachment = Attachment.objects.get()
+
+    def trash(self):
+        return self.client.post(reverse("experiments:move_to_trash", args=[self.experiment.pk]))
+
+    def test_move_to_trash_hides_experiment_everywhere(self):
+        self.assertRedirects(self.trash(), reverse("experiments:list"))
+        self.experiment = Experiment.all_objects.get(pk=self.experiment.pk)
+        self.assertTrue(self.experiment.is_deleted)
+        self.assertEqual(self.experiment.deleted_by, self.user)
+        self.assertFalse(Experiment.objects.exists())
+        list_page = self.client.get(reverse("experiments:list"))
+        self.assertEqual(list(list_page.context["experiment_list"]), [])
+        self.assertEqual(list(list_page.context["sidebar_recent"]), [])
+        self.assertEqual(list_page.context["trash_count"], 1)
+        pk = self.experiment.pk
+        for url in [reverse("experiments:detail", args=[pk]),
+                    reverse("experiments:export", args=[pk, "json"]),
+                    reverse("experiments:entry_update", args=[pk, self.entry.pk]),
+                    reverse("experiments:attachment_download", args=[pk, self.attachment.pk])]:
+            self.assertEqual(self.client.get(url).status_code, 404, url)
+
+    def test_trash_page_lists_and_restore_brings_back(self):
+        self.trash()
+        page = self.client.get(reverse("experiments:trash"))
+        self.assertContains(page, "Old test")
+        response = self.client.post(reverse("experiments:trash_restore", args=[self.experiment.pk]))
+        self.assertRedirects(response, self.experiment.get_absolute_url())
+        self.assertTrue(Experiment.objects.filter(pk=self.experiment.pk).exists())
+
+    def test_restore_requires_post(self):
+        self.trash()
+        self.assertEqual(self.client.get(reverse("experiments:trash_restore", args=[self.experiment.pk])).status_code, 405)
+
+    def test_cannot_delete_permanently_an_experiment_not_in_trash(self):
+        response = self.client.post(reverse("experiments:trash_delete", args=[self.experiment.pk]))
+        self.assertEqual(response.status_code, 404)
+        self.assertTrue(Experiment.objects.exists())
+
+    def test_delete_permanently_removes_rows_and_file(self):
+        # An amending entry and a revision make sure the cascade handles PROTECT and history.
+        Entry.objects.create(experiment=self.experiment, author=self.user, content="fix", amends=self.entry)
+        EntryRevision.snapshot(self.entry, edited_by=self.user)
+        path = self.attachment.file.path
+        self.assertTrue(os.path.exists(path))
+        self.trash()
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(reverse("experiments:trash_delete", args=[self.experiment.pk]))
+        self.assertFalse(Experiment.all_objects.exists())
+        self.assertFalse(Entry.objects.exists())
+        self.assertFalse(Attachment.objects.exists())
+        self.assertFalse(os.path.exists(path))
+
+    def test_empty_trash_deletes_only_trashed_experiments(self):
+        keep = Experiment.objects.create(title="Keep", responsible=self.user, created_by=self.user)
+        self.trash()
+        self.assertContains(self.client.get(reverse("experiments:trash_empty")), "Old test")
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(reverse("experiments:trash_empty"))
+        self.assertEqual(list(Experiment.all_objects.all()), [keep])
+
+    def test_identifier_of_trashed_experiment_is_not_reused(self):
+        self.trash()
+        new = Experiment.objects.create(title="New", responsible=self.user, created_by=self.user)
+        self.assertNotEqual(new.identifier, self.experiment.identifier)

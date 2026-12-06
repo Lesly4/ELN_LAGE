@@ -30,6 +30,7 @@
           <li><a class="dropdown-item" href="{% url 'experiments:export' experiment.pk 'json' %}"><i class="bi bi-filetype-json me-2"></i>JSON data</a></li>
         </ul>
       </div>
+      <a class="btn btn-outline-danger" href="{% url 'experiments:move_to_trash' experiment.pk %}" title="Move to trash"><i class="bi bi-trash3"></i></a>
     </div>
   </div>
 </header>

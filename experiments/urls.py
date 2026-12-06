@@ -7,6 +7,11 @@ app_name = "experiments"  # lets us write {% url 'experiments:detail' pk=1 %}
 urlpatterns = [
     path("", views.ExperimentListView.as_view(), name="list"),
     path("new/", views.ExperimentCreateView.as_view(), name="create"),
+    path("trash/", views.TrashListView.as_view(), name="trash"),
+    path("trash/empty/", views.EmptyTrashView.as_view(), name="trash_empty"),
+    path("trash/<int:pk>/restore/", views.ExperimentRestoreView.as_view(), name="trash_restore"),
+    path("trash/<int:pk>/delete/", views.ExperimentDeletePermanentlyView.as_view(), name="trash_delete"),
+    path("<int:pk>/trash/", views.ExperimentMoveToTrashView.as_view(), name="move_to_trash"),
     path("<int:pk>/", views.ExperimentDetailView.as_view(), name="detail"),
     path("<int:pk>/edit/", views.ExperimentUpdateView.as_view(), name="update"),
     path("<int:pk>/export/<str:fmt>/", views.ExperimentExportView.as_view(), name="export"),

@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% comment %}
+One confirmation page for three actions:
+- move one experiment to the trash (reversible),
+- delete one trashed experiment permanently (permanent=True),
+- empty the whole trash (empty_trash=True).
+{% endcomment %}
+{% block title %}{% if empty_trash %}Empty trash{% elif permanent %}Delete permanently{% else %}Move to trash{% endif %}{% endblock %}
+{% block breadcrumbs %}
+  <a href="{% url 'experiments:list' %}">Experiments</a><i class="bi bi-chevron-right mx-2"></i>
+  {% if empty_trash or permanent %}<a href="{% url 'experiments:trash' %}">Trash</a>{% else %}<a href="{{ experiment.get_absolute_url }}">{{ experiment.identifier }}</a>{% endif %}
+  <i class="bi bi-chevron-right mx-2"></i>{% if empty_trash %}Empty{% elif permanent %}Delete permanently{% else %}Move to trash{% endif %}
+{% endblock %}
+
+{% block content %}
+<div class="row"><div class="col-lg-7">
+<div class="eln-card">
+  <form method="post" class="p-3">
+    {% csrf_token %}
+    {% if empty_trash %}
+      <h2 class="h5 text-danger"><i class="bi bi-exclamation-triangle me-2"></i>Empty the trash?</h2>
+      <p>{% if experiments|length == 1 %}This experiment{% else %}These {{ experiments|length }} experiments{% endif %} will be deleted permanently:</p>
+      <ul>{% for e in experiments %}<li><span class="eln-id">{{ e.identifier }}</span> {{ e.title }}</li>{% endfor %}</ul>
+      <p class="small">All their entries, samples, edit history and uploaded files are removed from the database and from the disk. <strong>This cannot be undone.</strong></p>
+      <button class="btn btn-danger"><i class="bi bi-trash3"></i> Empty trash</button>
+      <a class="btn btn-outline-secondary" href="{% url 'experiments:trash' %}">Cancel</a>
+    {% elif permanent %}
+      <h2 class="h5 text-danger"><i class="bi bi-exclamation-triangle me-2"></i>Delete {{ experiment.identifier }} permanently?</h2>
+      <p class="fw-medium">{{ experiment.title }}</p>
+      <p class="small">All its entries, samples, edit history and uploaded files are removed from the database and from the disk. <strong>This cannot be undone.</strong> Export it first (restore it, then use the export menu) if you may need it later.</p>
+      <button class="btn btn-danger"><i class="bi bi-x-lg"></i> Delete permanently</button>
+      <a class="btn btn-outline-secondary" href="{% url 'experiments:trash' %}">Cancel</a>
+    {% else %}
+      <h2 class="h5"><i class="bi bi-trash3 me-2"></i>Move {{ experiment.identifier }} to the trash?</h2>
+      <p class="fw-medium">{{ experiment.title }}</p>
+      <p class="small">The experiment disappears from the list, the sidebar and the search. Nothing is deleted yet: you can restore it from the <a href="{% url 'experiments:trash' %}">Trash</a> until the trash is emptied.</p>
+      <button class="btn btn-danger"><i class="bi bi-trash3"></i> Move to trash</button>
+      <a class="btn btn-outline-secondary" href="{{ experiment.get_absolute_url }}">Cancel</a>
+    {% endif %}
+  </form>
+</div>
+</div></div>
+{% endblock %}

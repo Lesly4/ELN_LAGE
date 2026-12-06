@@ -17,6 +17,21 @@ from django.urls import reverse
 from django.utils import timezone
 
 
+class ExperimentQuerySet(models.QuerySet):
+    def active(self):
+        return self.filter(is_deleted=False)
+
+    def in_trash(self):
+        return self.filter(is_deleted=True)
+
+
+class ActiveExperimentManager(models.Manager.from_queryset(ExperimentQuerySet)):
+    """Default manager: experiments in the trash are invisible to the rest of the app."""
+
+    def get_queryset(self):
+        return super().get_queryset().filter(is_deleted=False)
+
+
 class Experiment(models.Model):
     """General information about one experiment (section A of the brief)."""
 
@@ -62,6 +77,19 @@ class Experiment(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    # Trash bin: a "deleted" experiment is only hidden until the trash is emptied.
+    is_deleted = models.BooleanField("in trash", default=False, db_index=True, editable=False)
+    deleted_at = models.DateTimeField(null=True, blank=True, editable=False)
+    deleted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+        related_name="+", editable=False,
+    )
+
+    # The first manager is the default one: Experiment.objects never shows trashed
+    # experiments, so lists, detail pages and exports ignore them automatically.
+    objects = ActiveExperimentManager()
+    all_objects = ExperimentQuerySet.as_manager()  # everything, trash included
+
     class Meta:
         ordering = ["-start_date", "-created_at"]
 
@@ -82,13 +110,23 @@ class Experiment(models.Model):
         year = self.start_date.year if self.start_date else timezone.localdate().year
         prefix = f"EXP-{year}-"
         last = (
-            Experiment.objects.filter(identifier__startswith=prefix)
+            # all_objects: an identifier held by a trashed experiment is never reused.
+            Experiment.all_objects.filter(identifier__startswith=prefix)
             .order_by("-identifier")
             .values_list("identifier", flat=True)
             .first()
         )
         number = int(last.removeprefix(prefix)) + 1 if last else 1
         return f"{prefix}{number:04d}"
+
+    def move_to_trash(self, user):
+        self.is_deleted, self.deleted_at, self.deleted_by = True, timezone.now(), user
+        # updated_at is not listed, so moving to trash does not count as an edit.
+        self.save(update_fields=["is_deleted", "deleted_at", "deleted_by"])
+
+    def restore(self):
+        self.is_deleted, self.deleted_at, self.deleted_by = False, None, None
+        self.save(update_fields=["is_deleted", "deleted_at", "deleted_by"])
 
 
 class Sample(models.Model):

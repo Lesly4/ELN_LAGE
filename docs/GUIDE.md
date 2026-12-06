@@ -470,3 +470,43 @@ included with `{% include %}`. Shorter files are easier to read and change.
 
 Template tip learned on the way: `{# ... #}` comments must fit on **one line**;
 for longer comments use `{% comment %} ... {% endcomment %}`.
+
+## Step 15. A trash bin for experiments
+
+**What it does.** "Move to trash" (red bin button on the experiment page) hides
+an experiment. It appears on the **Trash** page (link at the bottom of the
+sidebar, with a counter). From there you can **Restore** it, **Delete
+permanently** one experiment, or **Empty trash**. Only those last two actions
+really delete data, and both ask for confirmation.
+
+**Two levels of deletion.**
+1. *Move to trash* = soft delete: `is_deleted=True`, plus `deleted_at` and
+   `deleted_by` (who and when). Nothing is lost. Migration `0005_experiment_trash`.
+2. *Delete permanently* = hard delete: the experiment row is deleted, and the
+   database **cascades** (`on_delete=CASCADE`) to its samples, entries,
+   revisions and attachments. The files are removed from `media/` too.
+
+**Two managers.** A manager is the `Experiment.objects` part of a query.
+```python
+objects = ActiveExperimentManager()        # hides trashed experiments
+all_objects = ExperimentQuerySet.as_manager()  # everything
+```
+The first manager declared is the *default* one, so every existing view
+(list, detail, export, sidebar, `get_object_or_404(Experiment, ...)`) ignores
+trashed experiments without being changed. Only the trash views and the admin
+use `all_objects`. Views reached through a child object (entry, sample, file)
+add `experiment__is_deleted=False` to their query, so their URLs also give 404.
+
+**Details worth knowing.**
+- The ID counter uses `all_objects`, so a trashed experiment keeps its ID and
+  no new experiment gets it. *Known limit:* after a **permanent** delete of the
+  highest number of a year, that number can be given again. A counter table
+  would fix this if it matters (guess: it will, for traceability).
+- `Entry.amends` is `PROTECT`, which blocks the cascade. Before a permanent
+  delete we set `amends=None` on the entries of these experiments only.
+- Files are deleted with `transaction.on_commit`: if the database delete fails
+  and is rolled back, the files are still there.
+- Restore and delete change data, so they are **POST** forms, never links
+  (a GET to restore returns 405).
+- *Known gap:* any logged-in user can trash, restore or empty the trash.
+  Project-level permissions are still to do.
