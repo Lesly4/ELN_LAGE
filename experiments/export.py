@@ -16,7 +16,7 @@ from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Space
 
 from .richtext import sanitize, to_text
 
-EXPORT_FORMAT_VERSION = "1.4"  # 1.1: entry revisions; 1.2: files; 1.3: file revisions; 1.4: content_html  # increase when the JSON structure changes
+EXPORT_FORMAT_VERSION = "1.5"  # 1.1: entry revisions; 1.2: files; 1.3: file revisions; 1.4: content_html; 1.5: equipment  # increase when the JSON structure changes
 
 
 def _person(user):
@@ -64,6 +64,26 @@ def experiment_to_dict(experiment, exported_by=None):
                 "created_at": _dt(s.created_at),
             }
             for s in experiment.samples.all()
+        ],
+        "equipment": [
+            {
+                "name": u.equipment.name,
+                "category": u.equipment.category,
+                "manufacturer": u.equipment.manufacturer,
+                "model": u.equipment.model,
+                "serial_number": u.equipment.serial_number,
+                "inventory_number": u.equipment.inventory_number,
+                "software": u.equipment.software,
+                "software_version": u.effective_software_version,
+                "last_calibration": u.equipment.last_calibration.isoformat() if u.equipment.last_calibration else None,
+                "purpose": u.purpose,
+                "entry": u.entry_id if u.entry and not u.entry.is_deleted else None,
+                "settings": [{"name": st.name, "value": st.value, "unit": st.unit or None} for st in u.settings.all()],
+                "notes": u.notes,
+                "added_by": _person(u.added_by),
+                "added_at": _dt(u.added_at),
+            }
+            for u in experiment.equipment_used.select_related("equipment", "entry", "added_by").prefetch_related("settings")
         ],
         "files": [
             {
@@ -176,6 +196,37 @@ def experiment_to_pdf(experiment, exported_by=None):
         story.append(samples_table)
     else:
         story.append(Paragraph("No samples.", small))
+
+    story.append(Paragraph("Equipment and settings", h2))
+    for u in data["equipment"]:
+        details = [x for x in [u["manufacturer"], u["model"]] if x]
+        if u["serial_number"]:
+            details.append(f"S/N {u['serial_number']}")
+        if u["software"]:
+            details.append(f"{u['software']} {u['software_version']}".strip())
+        if u["last_calibration"]:
+            details.append(f"calibrated {u['last_calibration']}")
+        block = [Paragraph(f"<b>{escape(u['name'])}</b>", body)]
+        if details:
+            block.append(Paragraph(escape(" · ".join(details)), small))
+        if u["purpose"]:
+            block.append(_para(u["purpose"], body))
+        if u["settings"]:
+            rows = [[_para(st["name"], body), _para(f"{st['value']} {st['unit'] or ''}".strip(), body)] for st in u["settings"]]
+            settings_table = Table(rows, colWidths=[5 * cm, 6 * cm])
+            settings_table.setStyle(TableStyle([
+                ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#d0d5dc")),
+                ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#f4f6f9")),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ]))
+            settings_table.hAlign = "LEFT"
+            block.append(settings_table)
+        if u["notes"]:
+            block.append(_para(u["notes"], small))
+        block.append(Spacer(1, 6))
+        story.append(KeepTogether(block))
+    if not data["equipment"]:
+        story.append(Paragraph("No equipment recorded.", small))
 
     story.append(Paragraph("Notebook entries", h2))
     type_labels = dict(experiment.entries.model.EntryType.choices)

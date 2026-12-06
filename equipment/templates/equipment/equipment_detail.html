@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}{{ equipment.name }}{% endblock %}
+{% block breadcrumbs %}<a href="{% url 'equipment:list' %}">Equipment</a><i class="bi bi-chevron-right mx-2"></i><span>{{ equipment.name }}</span>{% endblock %}
+
+{% block content %}
+<header class="page-header">
+  <div class="page-header-main">
+    <div class="d-flex align-items-center gap-2 mb-1">
+      <span class="eln-id">{{ equipment.get_category_display }}</span>
+      {% if equipment.in_service %}<span class="status-pill status-completed"><i class="bi bi-check-circle"></i>In service</span>
+      {% else %}<span class="status-pill status-abandoned"><i class="bi bi-archive"></i>Retired</span>{% endif %}
+    </div>
+    <h1>{{ equipment.name }}</h1>
+    {% if equipment.make_and_model %}<p class="page-subtitle">{{ equipment.make_and_model }}</p>{% endif %}
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-outline-secondary" href="{% url 'equipment:update' equipment.pk %}"><i class="bi bi-pencil"></i> Edit</a>
+    <a class="btn btn-outline-danger" href="{% url 'equipment:delete' equipment.pk %}" title="Delete"><i class="bi bi-trash3"></i></a>
+  </div>
+</header>
+
+<div class="row g-4">
+  <div class="col-xl-8">
+    <div class="eln-card">
+      <div class="eln-card-header">Used in {{ usages|length }} experiment{{ usages|length|pluralize }}</div>
+      {% if usages %}
+      <div class="table-responsive">
+      <table class="table eln-table align-middle">
+        <thead><tr><th style="width: 9rem">Experiment</th><th>Purpose</th><th>Settings</th></tr></thead>
+        <tbody>
+        {% for u in usages %}
+          <tr>
+            <td><a class="eln-id text-decoration-none" href="{{ u.experiment.get_absolute_url }}#equipment">{{ u.experiment.identifier }}</a>
+              <div class="small text-muted text-truncate" style="max-width: 14rem">{{ u.experiment.title }}</div></td>
+            <td class="small">{{ u.purpose|default:"–" }}</td>
+            <td class="small">{% for s in u.settings.all %}<span class="setting-chip">{{ s.name }}: <b>{{ s.value }}</b>{% if s.unit %} {{ s.unit }}{% endif %}</span>{% empty %}–{% endfor %}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% else %}
+        <div class="empty-state"><i class="bi bi-journal"></i>Not used in any experiment yet.</div>
+      {% endif %}
+    </div>
+    {% if equipment.description %}
+    <div class="eln-card mt-4"><div class="eln-card-header">Description</div><div class="p-3">{{ equipment.description|linebreaksbr }}</div></div>
+    {% endif %}
+  </div>
+  <aside class="col-xl-4">
+    <div class="eln-card">
+      <div class="eln-card-header">Details</div>
+      <dl class="kv p-3 mb-0">
+        <dt>Manufacturer</dt><dd>{{ equipment.manufacturer|default:"–" }}</dd>
+        <dt>Model</dt><dd>{{ equipment.model|default:"–" }}</dd>
+        <dt>Serial number</dt><dd>{{ equipment.serial_number|default:"–" }}</dd>
+        <dt>Inventory / asset ID</dt><dd>{{ equipment.inventory_number|default:"–" }}</dd>
+        <dt>Location</dt><dd>{{ equipment.location|default:"–" }}</dd>
+        <dt>Software</dt><dd>{{ equipment.software|default:"–" }}{% if equipment.software_version %} {{ equipment.software_version }}{% endif %}</dd>
+        <dt>Last calibration</dt><dd>{{ equipment.last_calibration|date:"Y-m-d"|default:"–" }}</dd>
+        {% if equipment.calibration_notes %}<dt>Calibration notes</dt><dd>{{ equipment.calibration_notes|linebreaksbr }}</dd>{% endif %}
+        <dt>Added</dt><dd class="mb-0">{{ equipment.created_at|date:"Y-m-d" }} · {{ equipment.created_by }}</dd>
+      </dl>
+    </div>
+  </aside>
+</div>
+{% endblock %}

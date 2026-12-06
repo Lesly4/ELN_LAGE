@@ -510,3 +510,47 @@ add `experiment__is_deleted=False` to their query, so their URLs also give 404.
   (a GET to restore returns 405).
 - *Known gap:* any logged-in user can trash, restore or empty the trash.
   Project-level permissions are still to do.
+
+## Step 16. Equipment and instrument settings
+
+**Why.** To reproduce an experiment you need to know *which* instrument was
+used and *how* it was set (objective, z-step, laser power, temperature...).
+
+**A new app: `equipment`.** Equipment is not part of one experiment: the same
+microscope is used by many experiments. So it gets its own Django app
+(`python manage.py startapp equipment`, added to `INSTALLED_APPS`, URLs
+included in `config/urls.py`). Migration `equipment/0001_initial`.
+
+**Three models** (`equipment/models.py`):
+- `Equipment`: the lab **catalogue**. Name, category, manufacturer, model,
+  serial number, inventory ID, location, software and version, last calibration,
+  `in_service`.
+- `EquipmentUsage`: one instrument used in one experiment. Purpose, optional
+  link to the notebook entry, software version actually used (if different),
+  notes. This is a "link table with extra information".
+- `EquipmentSetting`: one row per setting: `name`, `value`, `unit`.
+  `value` is text on purpose: "60x oil" is a valid value. Turning values into
+  numbers with checked units belongs to the future *parameters* feature.
+
+**Why PROTECT on `EquipmentUsage.equipment`.** Deleting a catalogue item would
+silently remove information from old experiments. So equipment that was ever
+used cannot be deleted; you untick **In service** instead (it disappears from
+the choices but stays in old records).
+
+**Formsets.** The usage page edits one usage *and* several settings at once.
+Django's `inlineformset_factory` creates a group of setting forms linked to
+the usage. The view checks `form.is_valid() and formset.is_valid()` and saves
+both inside `transaction.atomic()`. Empty rows are ignored. The "Add a
+setting" button copies `formset.empty_form` and increases `TOTAL_FORMS`
+(the hidden counter that tells Django how many rows were sent).
+
+**Where to find it.**
+- Sidebar → **Lab → Equipment**: catalogue with search, category filter and
+  "show retired".
+- Experiment page → **Equipment** tab: add, edit settings, remove.
+- JSON export format **1.5** has an `equipment` list with settings; the PDF has
+  an "Equipment and settings" section.
+
+**Known gaps / next ideas (guesses):** no history when settings are edited
+(like samples); units are free text; a "copy settings from the last use"
+button would save typing for routine imaging.

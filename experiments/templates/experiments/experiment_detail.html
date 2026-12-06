@@ -45,6 +45,8 @@
         <i class="bi bi-paperclip"></i> Files <span class="tab-count">{{ attachments|length }}</span></button></li>
       <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#samples" type="button">
         <i class="bi bi-eyedropper"></i> Samples <span class="tab-count">{{ samples|length }}</span></button></li>
+      <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#equipment" type="button">
+        <i class="bi bi-cpu"></i> Equipment <span class="tab-count">{{ equipment_used|length }}</span></button></li>
       <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#context" type="button">
         <i class="bi bi-lightbulb"></i> Scientific context</button></li>
     </ul>
@@ -93,6 +95,15 @@
         {% include "experiments/partials/_samples_table.html" %}
       </div>
 
+      {# ----- Equipment ----- #}
+      <div class="tab-pane fade" id="equipment">
+        <div class="panel-toolbar">
+          <span class="text-muted small">Instruments used and their settings, for reproducibility. <a href="{% url 'equipment:list' %}">Equipment catalogue</a></span>
+          <a class="btn btn-primary btn-sm" href="{% url 'equipment:usage_create' experiment.pk %}"><i class="bi bi-plus-lg"></i> Add equipment</a>
+        </div>
+        {% include "experiments/partials/_equipment.html" %}
+      </div>
+
       {# ----- Scientific context ----- #}
       <div class="tab-pane fade" id="context">
         <div class="context-block">
@@ -130,6 +141,7 @@
           {% endfor %}
           <li><span><i class="bi bi-paperclip"></i> Files</span><strong>{{ attachments|length }}</strong></li>
           <li><span><i class="bi bi-eyedropper"></i> Samples</span><strong>{{ samples|length }}</strong></li>
+          <li><span><i class="bi bi-cpu"></i> Equipment</span><strong>{{ equipment_used|length }}</strong></li>
         </ul>
       </div>
     </div>

@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     # Our own apps
     "accounts",
     "experiments",
+    "equipment",
 ]
 
 MIDDLEWARE = [

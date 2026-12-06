@@ -24,7 +24,11 @@
       {% with url=request.resolver_match.url_name %}
       <div class="sidebar-section">Notebook</div>
       <nav class="sidebar-nav">
-        <a class="{% if url == 'list' %}active{% endif %}" href="{% url 'experiments:list' %}"><i class="bi bi-grid"></i> All experiments</a>
+        <a class="{% if url == 'list' and request.resolver_match.app_name == 'experiments' %}active{% endif %}" href="{% url 'experiments:list' %}"><i class="bi bi-grid"></i> All experiments</a>
+      </nav>
+      <div class="sidebar-section">Lab</div>
+      <nav class="sidebar-nav">
+        <a class="{% if request.resolver_match.app_name == 'equipment' and 'usage' not in url %}active{% endif %}" href="{% url 'equipment:list' %}"><i class="bi bi-cpu"></i> Equipment</a>
       </nav>
       {% if sidebar_recent %}
       <div class="sidebar-section">Recent</div>

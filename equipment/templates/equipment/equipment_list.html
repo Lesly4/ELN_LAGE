@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Equipment{% endblock %}
+{% block breadcrumbs %}<span>Equipment</span>{% endblock %}
+
+{% block content %}
+<header class="page-header">
+  <div class="page-header-main">
+    <h1>Equipment</h1>
+    <p class="page-subtitle">Instruments and devices of the lab. Add them once here, then link them to experiments with the settings used.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-primary" href="{% url 'equipment:create' %}"><i class="bi bi-plus-lg"></i> New equipment</a>
+  </div>
+</header>
+
+<div class="eln-card">
+  <form class="panel-toolbar border-bottom flex-wrap gap-2" method="get">
+    <div class="d-flex flex-wrap gap-2 align-items-center flex-grow-1">
+      <div class="input-group" style="width: 22rem">
+        <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+        <input class="form-control" name="q" value="{{ q }}" placeholder="Name, manufacturer, model, serial">
+      </div>
+      <select class="form-select" name="category" style="width: 15rem" onchange="this.form.submit()">
+        <option value="">All categories</option>
+        {% for value, label in categories %}<option value="{{ value }}" {% if value == current_category %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+      {% if retired_count %}
+      <div class="form-check ms-1">
+        <input class="form-check-input" type="checkbox" name="retired" value="1" id="retired" {% if show_retired %}checked{% endif %} onchange="this.form.submit()">
+        <label class="form-check-label small" for="retired">Show retired ({{ retired_count }})</label>
+      </div>
+      {% endif %}
+      <button class="btn btn-outline-secondary">Search</button>
+    </div>
+    <span class="small text-muted">{{ paginator.count }} item{{ paginator.count|pluralize }}</span>
+  </form>
+
+  {% if equipment_list %}
+  <div class="table-responsive">
+  <table class="table eln-table align-middle">
+    <thead><tr><th>Name</th><th>Category</th><th>Manufacturer / model</th><th>Serial / asset ID</th><th>Location</th><th>Last calibration</th><th class="text-center">Experiments</th></tr></thead>
+    <tbody>
+    {% for eq in equipment_list %}
+      <tr class="row-link" onclick="window.location='{{ eq.get_absolute_url }}'">
+        <td><a class="fw-medium text-decoration-none" href="{{ eq.get_absolute_url }}">{{ eq.name }}</a>
+          {% if not eq.in_service %}<span class="badge text-bg-secondary ms-1">retired</span>{% endif %}</td>
+        <td class="small">{{ eq.get_category_display }}</td>
+        <td>{{ eq.make_and_model|default:"–" }}</td>
+        <td class="small">{{ eq.serial_number|default:"–" }}{% if eq.inventory_number %}<div class="text-muted">{{ eq.inventory_number }}</div>{% endif %}</td>
+        <td class="small">{{ eq.location|default:"–" }}</td>
+        <td class="small text-nowrap">{{ eq.last_calibration|date:"Y-m-d"|default:"–" }}</td>
+        <td class="text-center">{{ eq.experiment_count }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+    <div class="empty-state"><i class="bi bi-cpu"></i>
+      {% if q or current_category %}<p>No equipment matches these filters.</p>{% else %}<p>The catalogue is empty.</p>
+      <a class="btn btn-primary btn-sm" href="{% url 'equipment:create' %}">Add the first instrument</a>{% endif %}
+    </div>
+  {% endif %}
+
+  {% if is_paginated %}
+  <nav class="p-3 border-top"><ul class="pagination pagination-sm mb-0">
+    {% if page_obj.has_previous %}<li class="page-item"><a class="page-link" href="?page={{ page_obj.previous_page_number }}&q={{ q|urlencode }}&category={{ current_category }}{% if show_retired %}&retired=1{% endif %}">Previous</a></li>{% endif %}
+    <li class="page-item disabled"><span class="page-link">Page {{ page_obj.number }} of {{ paginator.num_pages }}</span></li>
+    {% if page_obj.has_next %}<li class="page-item"><a class="page-link" href="?page={{ page_obj.next_page_number }}&q={{ q|urlencode }}&category={{ current_category }}{% if show_retired %}&retired=1{% endif %}">Next</a></li>{% endif %}
+  </ul></nav>
+  {% endif %}
+</div>
+{% endblock %}

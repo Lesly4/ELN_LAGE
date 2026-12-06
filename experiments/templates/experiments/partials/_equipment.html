@@ -1,0 +1,39 @@
+{# Equipment used in the experiment, with settings. Context: equipment_used, experiment #}
+{% if equipment_used %}
+  {% for u in equipment_used %}
+  <div class="equipment-card" id="equipment-{{ u.pk }}">
+    <div class="d-flex justify-content-between align-items-start gap-2">
+      <div>
+        <a class="fw-semibold text-decoration-none" href="{{ u.equipment.get_absolute_url }}"><i class="bi bi-cpu me-1"></i>{{ u.equipment.name }}</a>
+        {% if not u.equipment.in_service %}<span class="badge text-bg-secondary ms-1">retired</span>{% endif %}
+        <div class="small text-muted">
+          {{ u.equipment.get_category_display }}{% if u.equipment.make_and_model %} · {{ u.equipment.make_and_model }}{% endif %}{% if u.equipment.serial_number %} · S/N {{ u.equipment.serial_number }}{% endif %}
+          {% if u.equipment.software %} · {{ u.equipment.software }} {{ u.effective_software_version }}{% endif %}
+        </div>
+      </div>
+      <div class="entry-actions text-nowrap">
+        <a href="{% url 'equipment:usage_update' experiment.pk u.pk %}" title="Edit settings"><i class="bi bi-pencil"></i></a>
+        <a href="{% url 'equipment:usage_delete' experiment.pk u.pk %}" title="Remove from experiment" class="text-danger"><i class="bi bi-trash"></i></a>
+      </div>
+    </div>
+    {% if u.purpose or u.entry %}
+    <div class="small mt-2">
+      {% if u.purpose %}<span class="me-3"><i class="bi bi-bullseye me-1 text-muted"></i>{{ u.purpose }}</span>{% endif %}
+      {% if u.entry and not u.entry.is_deleted %}<a href="#entry-{{ u.entry.pk }}" class="text-decoration-none" onclick="bootstrap.Tab.getOrCreateInstance(document.querySelector('[data-bs-target=&quot;#notebook&quot;]')).show()"><i class="bi bi-journal-text me-1"></i>{{ u.entry }}</a>{% endif %}
+    </div>
+    {% endif %}
+    {% if u.settings.all %}
+    <table class="table table-sm settings-view mt-2 mb-0">
+      <tbody>
+      {% for s in u.settings.all %}<tr><th>{{ s.name }}</th><td>{{ s.value }}{% if s.unit %} <span class="text-muted">{{ s.unit }}</span>{% endif %}</td></tr>{% endfor %}
+      </tbody>
+    </table>
+    {% else %}<div class="small text-muted mt-2">No settings recorded.</div>{% endif %}
+    {% if u.notes %}<div class="small mt-2 text-muted">{{ u.notes|linebreaksbr }}</div>{% endif %}
+  </div>
+  {% endfor %}
+{% else %}
+  <div class="empty-state"><i class="bi bi-cpu"></i><p>No equipment recorded yet.</p>
+    <a class="btn btn-primary btn-sm" href="{% url 'equipment:usage_create' experiment.pk %}"><i class="bi bi-plus-lg"></i> Add the equipment used</a>
+  </div>
+{% endif %}

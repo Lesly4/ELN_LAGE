@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}{% if object %}Edit {{ object.name }}{% else %}New equipment{% endif %}{% endblock %}
+{% block breadcrumbs %}<a href="{% url 'equipment:list' %}">Equipment</a><i class="bi bi-chevron-right mx-2"></i>{% if object %}<a href="{{ object.get_absolute_url }}">{{ object.name }}</a><i class="bi bi-chevron-right mx-2"></i>Edit{% else %}New{% endif %}{% endblock %}
+
+{% block content %}
+<div class="row"><div class="col-xl-9">
+<div class="eln-card">
+  <div class="eln-card-header">{% if object %}Edit equipment{% else %}New equipment{% endif %}</div>
+  <form method="post" class="p-3">
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+    <div class="eln-section-title">Identification</div>
+    <div class="row">
+      <div class="col-md-8">{% include "field.html" with field=form.name %}</div>
+      <div class="col-md-4">{% include "field.html" with field=form.category %}</div>
+      <div class="col-md-6">{% include "field.html" with field=form.manufacturer %}</div>
+      <div class="col-md-6">{% include "field.html" with field=form.model %}</div>
+      <div class="col-md-6">{% include "field.html" with field=form.serial_number %}</div>
+      <div class="col-md-6">{% include "field.html" with field=form.inventory_number %}</div>
+      <div class="col-md-12">{% include "field.html" with field=form.location %}</div>
+    </div>
+    <div class="eln-section-title mt-2">Software and calibration</div>
+    <div class="row">
+      <div class="col-md-6">{% include "field.html" with field=form.software %}</div>
+      <div class="col-md-6">{% include "field.html" with field=form.software_version %}</div>
+      <div class="col-md-4">{% include "field.html" with field=form.last_calibration %}</div>
+      <div class="col-md-8">{% include "field.html" with field=form.calibration_notes %}</div>
+    </div>
+    <div class="eln-section-title mt-2">Other</div>
+    {% include "field.html" with field=form.description %}
+    <div class="form-check mb-3">
+      {{ form.in_service }} <label class="form-check-label" for="{{ form.in_service.id_for_label }}">In service</label>
+      <div class="form-text">{{ form.in_service.help_text }}</div>
+    </div>
+    <button class="btn btn-primary"><i class="bi bi-check-lg"></i> Save</button>
+    <a class="btn btn-outline-secondary" href="{% if object %}{{ object.get_absolute_url }}{% else %}{% url 'equipment:list' %}{% endif %}">Cancel</a>
+  </form>
+</div>
+</div></div>
+{% endblock %}

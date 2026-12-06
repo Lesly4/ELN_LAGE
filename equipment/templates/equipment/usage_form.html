@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}{% if object %}Edit equipment settings{% else %}Add equipment{% endif %}{% endblock %}
+{% block breadcrumbs %}<a href="{% url 'experiments:list' %}">Experiments</a><i class="bi bi-chevron-right mx-2"></i><a href="{{ experiment.get_absolute_url }}#equipment">{{ experiment.identifier }}</a><i class="bi bi-chevron-right mx-2"></i>{% if object %}Edit equipment{% else %}Add equipment{% endif %}{% endblock %}
+
+{% block content %}
+<div class="row"><div class="col-xl-9">
+<div class="eln-card">
+  <div class="eln-card-header"><span>{% if object %}Edit {{ object.equipment }}{% else %}Add equipment{% endif %} · <span class="eln-id">{{ experiment.identifier }}</span> {{ experiment.title }}</span></div>
+  <form method="post" class="p-3">
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+    <div class="row">
+      <div class="col-md-6">
+        {% include "field.html" with field=form.equipment %}
+        <a class="small d-inline-block mb-3" style="margin-top: -.6rem" href="{% url 'equipment:create' %}?next={{ request.path|urlencode }}"><i class="bi bi-plus-circle"></i> New equipment in the catalogue</a>
+      </div>
+      <div class="col-md-6">{% include "field.html" with field=form.purpose %}</div>
+      <div class="col-md-6">{% include "field.html" with field=form.entry %}</div>
+      <div class="col-md-6">{% include "field.html" with field=form.software_version %}</div>
+    </div>
+
+    {# ----- Settings: a formset, one row per setting ----- #}
+    <div class="eln-section-title mt-2">Settings used</div>
+    <p class="small text-muted">One row per setting, e.g. <i>Objective · 60x oil</i>, <i>Z-step · 0.5 · µm</i>, <i>Number of slices · 29</i>. Empty rows are ignored.</p>
+    {{ formset.management_form }}
+    {% if formset.non_form_errors %}<div class="alert alert-danger">{{ formset.non_form_errors }}</div>{% endif %}
+    <table class="table table-sm align-middle settings-table">
+      <thead><tr><th>Setting</th><th>Value</th><th style="width: 9rem">Unit</th><th style="width: 4rem" class="text-center">Delete</th></tr></thead>
+      <tbody id="settings-rows">
+      {% for f in formset %}
+        <tr>
+          <td>{{ f.id }}{{ f.name }}{% for e in f.name.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}</td>
+          <td>{{ f.value }}{% for e in f.value.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}</td>
+          <td>{{ f.unit }}</td>
+          <td class="text-center">{% if f.instance.pk %}{{ f.DELETE }}{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {# Hidden copy of an empty row; JavaScript clones it when you click "Add a setting". #}
+    <template id="setting-template">
+      <tr><td>{{ formset.empty_form.id }}{{ formset.empty_form.name }}</td><td>{{ formset.empty_form.value }}</td><td>{{ formset.empty_form.unit }}</td><td></td></tr>
+    </template>
+    <button type="button" class="btn btn-sm btn-outline-secondary mb-3" id="add-setting"><i class="bi bi-plus-lg"></i> Add a setting</button>
+
+    {% include "field.html" with field=form.notes %}
+    <button class="btn btn-primary"><i class="bi bi-check-lg"></i> Save</button>
+    <a class="btn btn-outline-secondary" href="{{ experiment.get_absolute_url }}#equipment">Cancel</a>
+  </form>
+</div>
+</div></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  // A formset counts its rows in the hidden field settings-TOTAL_FORMS.
+  // To add a row we copy the template, replace __prefix__ by the next number,
+  // and increase the counter so Django knows the row exists.
+  document.getElementById("add-setting").addEventListener("click", () => {
+    const total = document.getElementById("id_settings-TOTAL_FORMS");
+    const html = document.getElementById("setting-template").innerHTML.replaceAll("__prefix__", total.value);
+    document.getElementById("settings-rows").insertAdjacentHTML("beforeend", html);
+    total.value = Number(total.value) + 1;
+  });
+</script>
+{% endblock %}
