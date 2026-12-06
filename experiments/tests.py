@@ -557,3 +557,39 @@ class RichTextTableTests(TestCase):
         self.assertEqual(data["entries"][0]["content"], "Sample | Dose (uM)\nS1 | 800")
         self.assertIn("<table>", data["entries"][0]["content_html"])
         self.assertEqual(self.client.get(reverse("experiments:export", args=[exp.pk, "pdf"])).status_code, 200)
+
+
+class AdvancedTableTests(TestCase):
+    """Tables made with the quill-table-better plugin: header row, merged cells, several lines."""
+
+    HTML = ('<table style="width: 100%" class="ql-table-better">'
+            '<temporary class="ql-table-temporary" style="width: 100%"><br></temporary>'
+            '<thead><tr><th data-row="h"><p class="ql-table-block" data-cell="a">Sample</p></th>'
+            '<th data-row="h"><p class="ql-table-block" data-cell="b">Dose</p></th></tr></thead>'
+            '<tbody><tr><td data-row="r1"><p class="ql-table-block" data-cell="c">S1</p>'
+            '<p class="ql-table-block" data-cell="c">(control)</p></td>'
+            '<td data-row="r1" rowspan="2" style="background-color: yellow; background: url(x)">'
+            '<p class="ql-table-block" data-cell="d">800 uM</p></td></tr>'
+            '<tr><td data-row="r2"><p class="ql-table-block" data-cell="e">S2</p></td></tr></tbody></table>')
+
+    def test_sanitize_keeps_header_merge_and_lines(self):
+        clean = sanitize(self.HTML)
+        self.assertIn("<thead>", clean)
+        self.assertIn('rowspan="2"', clean)
+        self.assertIn('data-cell="c"', clean)
+        self.assertIn("background-color:yellow", clean)
+        self.assertNotIn("url(", clean)
+        self.assertNotIn("temporary", clean)
+
+    def test_plain_text_joins_lines_of_a_cell(self):
+        self.assertEqual(to_text(sanitize(self.HTML)), "Sample | Dose\nS1 / (control) | 800 uM\nS2")
+
+    def test_pdf_table_has_merged_cell_and_header(self):
+        from reportlab.lib.styles import getSampleStyleSheet
+        from .export import _pdf_table
+        style = getSampleStyleSheet()["BodyText"]
+        table = _pdf_table(sanitize(self.HTML), style, style, 400)
+        self.assertEqual((len(table._cellvalues), len(table._cellvalues[0])), (3, 2))
+        spans = [cmd for cmd in table._spanCmds]
+        self.assertIn(("SPAN", (1, 1), (1, 2)), spans)
+        self.assertEqual(table._cellvalues[2][0].text, "S2")

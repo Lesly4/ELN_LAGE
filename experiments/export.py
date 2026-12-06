@@ -5,6 +5,8 @@ command-line tool, an API, or an RO-Crate export.
 """
 
 import io
+import re
+from html.parser import HTMLParser
 from xml.sax.saxutils import escape
 
 from django.utils import timezone
@@ -142,6 +144,96 @@ def _para(text, style):
     return Paragraph(escape(text or "").replace("\n", "<br/>"), style)
 
 
+class _TableParser(HTMLParser):
+    """Reads one HTML table into rows of cells: text lines, colspan, rowspan, header."""
+
+    def __init__(self):
+        super().__init__()
+        self.rows, self.cell, self.in_thead = [], None, False
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "thead":
+            self.in_thead = True
+        elif tag == "tr":
+            self.rows.append([])
+        elif tag in ("td", "th") and self.rows:
+            self.cell = {
+                "lines": [""],
+                "colspan": max(int(attrs.get("colspan") or 1), 1),
+                "rowspan": max(int(attrs.get("rowspan") or 1), 1),
+                "header": tag == "th" or self.in_thead,
+            }
+            self.rows[-1].append(self.cell)
+        elif tag in ("p", "br", "li") and self.cell and self.cell["lines"][-1]:
+            self.cell["lines"].append("")  # a new line inside the cell
+
+    def handle_endtag(self, tag):
+        if tag == "thead":
+            self.in_thead = False
+        elif tag in ("td", "th"):
+            self.cell = None
+
+    def handle_data(self, data):
+        if self.cell is not None:
+            self.cell["lines"][-1] += data
+
+
+def _pdf_table(table_html, style, header_style, width):
+    """Draw an HTML table as a ReportLab Table, with merged cells and header rows."""
+    parser = _TableParser()
+    parser.feed(table_html)
+    rows = [r for r in parser.rows if r]
+    if not rows:
+        return None
+    # Place every cell on a grid. A cell with rowspan=2 also occupies the
+    # same column(s) in the next row, so later cells move to the right.
+    occupied, placed = set(), []
+    for r, row in enumerate(rows):
+        c = 0
+        for cell in row:
+            while (r, c) in occupied:
+                c += 1
+            for dr in range(cell["rowspan"]):
+                for dc in range(cell["colspan"]):
+                    occupied.add((r + dr, c + dc))
+            placed.append((r, c, cell))
+            c += cell["colspan"]
+    n_rows = max(r for r, _ in occupied) + 1
+    n_cols = max(c for _, c in occupied) + 1
+    grid = [["" for _ in range(n_cols)] for _ in range(n_rows)]
+    commands = [
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#c9d0d8")),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("FONTSIZE", (0, 0), (-1, -1), 9),
+    ]
+    for r, c, cell in placed:
+        text = "<br/>".join(escape(line.strip()) for line in cell["lines"] if line.strip())
+        grid[r][c] = Paragraph(text, header_style if cell["header"] else style)
+        end = (c + cell["colspan"] - 1, r + cell["rowspan"] - 1)
+        if end != (c, r):
+            commands.append(("SPAN", (c, r), end))  # merged cell
+        if cell["header"]:
+            commands.append(("BACKGROUND", (c, r), end, colors.HexColor("#eef1f5")))
+    table = Table(grid, colWidths=[width / n_cols] * n_cols, repeatRows=0)
+    table.setStyle(TableStyle(commands))
+    table.hAlign = "LEFT"
+    return table
+
+
+def _rich_flowables(content_html, style, header_style, width):
+    """Entry content for the PDF: paragraphs as text, tables as real tables."""
+    flowables = []
+    for part in re.split(r"(<table\b.*?</table>)", content_html or "", flags=re.S | re.I):
+        if part.lower().startswith("<table"):
+            table = _pdf_table(part, style, header_style, width)
+            if table is not None:
+                flowables += [table, Spacer(1, 4)]
+        elif to_text(part).strip():
+            flowables.append(_para(to_text(part), style))
+    return flowables
+
+
 def experiment_to_pdf(experiment, exported_by=None):
     """Return the PDF report of an experiment as bytes."""
     data = experiment_to_dict(experiment, exported_by)
@@ -149,6 +241,7 @@ def experiment_to_pdf(experiment, exported_by=None):
     styles = getSampleStyleSheet()
     body = styles["BodyText"]
     small = ParagraphStyle("small", parent=body, fontSize=8, textColor=colors.HexColor("#6b7380"))
+    cell_header = ParagraphStyle("cell_header", parent=body, fontName="Helvetica-Bold")
     h2 = ParagraphStyle("h2", parent=styles["Heading2"], textColor=colors.HexColor("#14324a"), spaceBefore=12)
 
     def who(person):
@@ -245,7 +338,8 @@ def experiment_to_pdf(experiment, exported_by=None):
             extra.append(f"edited {n} time{'s' if n > 1 else ''}, last {e['last_edited_at'][:16].replace('T', ' ')}")
         if e["amends"]:
             extra.append(f"amends the entry of {occurred.get(e['amends'], '?')}")
-        block += [Paragraph(escape(" · ".join(extra)), small), _para(e["content"], body), Spacer(1, 6)]  # plain text
+        block += [Paragraph(escape(" · ".join(extra)), small),
+                  *_rich_flowables(e["content_html"], body, cell_header, 16 * cm), Spacer(1, 6)]
         story.append(KeepTogether(block))  # never split an entry header from its text
     if not data["entries"]:
         story.append(Paragraph("No entries.", small))

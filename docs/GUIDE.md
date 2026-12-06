@@ -557,22 +557,35 @@ button would save typing for routine imaging.
 
 ## Step 17. Tables in entries
 
-**Toolbar.** The table button (grid icon) opens a size picker: hover to choose
-rows × columns (up to 8 × 8), click to insert. When the cursor is inside a
-table, extra buttons appear: insert a row above/below, a column left/right,
-delete the row, the column or the whole table. **Tab** moves to the next cell.
+**Toolbar.** The table button opens a size picker (hover, then click). Click
+inside a table to open its **menu**: insert/delete columns and rows, **Header
+row**, **Merge cells** / **Split cell** (select several cells by dragging the
+mouse first), table and cell properties (borders, background colour, size,
+alignment), insert a paragraph before/after the table, delete the table.
+Inside a cell, **Enter** starts a new line in the same cell.
 
-**How.** Quill 2 has a built-in `table` module (`modules: { table: true }`) with
-`insertTable(rows, cols)`, `insertRowBelow()`, `deleteColumn()`... It has no
-toolbar buttons, so `static/js/richtext.js` adds custom buttons with
-*handlers* (functions called on click) and shows the row/column buttons only
-when `getTable(selection)` finds a table.
+**Why a plugin.** Quill 2's built-in table module cannot merge cells, has no
+header row and allows only one line per cell. We tried it first, then switched
+to **quill-table-better 1.2.3** (MIT licence, needs Quill >= 2.0), vendored in
+`static/vendor/quill-table-better/` like Quill itself. It is registered in
+`static/js/richtext.js` with `Quill.register({"modules/table-better": ...})`.
+Its documentation asks to load saved content with `updateContents()` instead
+of `setContents()`, which we do.
 
-**Server side.** `experiments/richtext.py` now allows `table`, `tbody`, `tr`,
-`td` (and the `data-row` attribute Quill uses to know which cells form a row).
-Everything else is still removed. The plain-text version (JSON `content`, PDF)
-writes one line per row with cells separated by ` | `.
+**Server side (`experiments/richtext.py`).** The allow-list now accepts
+`thead`, `th`, `colgroup`, `col`, `colspan`, `rowspan`, `data-cell` and a few
+CSS properties for table/cell properties (width, border, padding, alignment,
+background-color). The `background` shorthand stays forbidden because it can
+load an external image with `url()`. The plugin writes a non-standard
+`<temporary>` element inside `<table>`; an HTML parser would move it out of the
+table, so we remove it before cleaning (the same settings are on `<table>`).
 
-**Limits of Quill's table module (facts, Quill 2.0.3):** no merged cells, no
-real header row (the first row is only *styled* as a header by our CSS), one
-line of text per cell. The PDF shows tables as text lines, not drawn tables.
+**PDF (`experiments/export.py`).** Each table in an entry is parsed
+(`_TableParser`) and drawn as a ReportLab `Table`: a grid that accounts for
+`rowspan`/`colspan`, `SPAN` commands for merged cells, a grey bold header row.
+The JSON keeps the HTML table in `content_html`; `content` (plain text) has one
+line per row, cells separated by ` | ` and lines in a cell by ` / `.
+
+**Good to know.** Merging keeps the text of all merged cells (delete the extra
+copy by hand). Tables saved before this change keep working but have no header
+row until you set one.

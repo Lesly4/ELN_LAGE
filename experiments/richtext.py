@@ -14,10 +14,22 @@ import nh3
 
 ALLOWED_TAGS = {
     "p", "br", "strong", "b", "em", "i", "u", "s", "span", "ol", "ul", "li", "blockquote",
-    "table", "thead", "tbody", "tr", "td", "th",  # tables (Quill writes data-row on rows and cells)
+    # Tables (quill-table-better plugin): header rows, merged cells, column widths.
+    "table", "colgroup", "col", "thead", "tbody", "tr", "td", "th",
 }
-# "class" is not listed here: nh3 checks classes separately (ALLOWED_CLASSES).
-ALLOWED_ATTRIBUTES = {"*": {"style"}, "li": {"data-list"}, "tr": {"data-row"}, "td": {"data-row"}, "th": {"data-row"}}
+CELL_ATTRIBUTES = {"data-row", "colspan", "rowspan", "width", "height"}
+# "class" and "style" are not listed here: nh3 checks them separately
+# (ALLOWED_CLASSES, ALLOWED_STYLES).
+ALLOWED_ATTRIBUTES = {
+    "*": {"style"},
+    "li": {"data-list"},
+    "p": {"data-cell"},  # which cell a paragraph belongs to (several lines per cell)
+    "table": {"border", "cellspacing"},
+    "col": {"width"},
+    "tr": {"data-row"},
+    "td": CELL_ATTRIBUTES,
+    "th": CELL_ATTRIBUTES,
+}
 # Quill expresses fonts, sizes, alignment and indentation with CSS classes.
 QUILL_CLASSES = {
     "ql-font-serif", "ql-font-monospace",
@@ -25,9 +37,22 @@ QUILL_CLASSES = {
     "ql-align-center", "ql-align-right", "ql-align-justify",
     *{f"ql-indent-{n}" for n in range(1, 9)},
     "ql-ui",  # empty <span> where Quill's CSS draws list numbers and bullets
+    "ql-table-better", "ql-table-block",  # table and paragraphs inside cells
 }
 ALLOWED_CLASSES = {tag: QUILL_CLASSES for tag in ALLOWED_TAGS}
-ALLOWED_STYLES = {"color", "background-color"}
+# Text colours, plus the table and cell properties of the table menu.
+# No "background" shorthand: it could load an external image with url().
+ALLOWED_STYLES = {
+    "color", "background-color",
+    "width", "height", "padding", "text-align", "vertical-align",
+    "border", "border-color", "border-style", "border-width",
+    "margin", "margin-left", "margin-right", "float",
+}
+
+# The plugin keeps table settings in a <temporary> element inside <table>.
+# It is not valid HTML (the cleaner would move it out of the table) and the
+# same settings are also on <table>, so it is removed before cleaning.
+TEMPORARY_RE = re.compile(r"<temporary\b[^>]*>.*?</temporary>", re.S | re.I)
 
 
 def looks_like_html(text):
@@ -40,6 +65,7 @@ def sanitize(value):
     if not looks_like_html(value):
         paragraphs = [html.escape(line) or "<br>" for line in value.split("\n")]
         value = "".join(f"<p>{p}</p>" for p in paragraphs)
+    value = TEMPORARY_RE.sub("", value)
     return nh3.clean(
         value,
         tags=ALLOWED_TAGS,
@@ -89,6 +115,10 @@ class _TextExtractor(HTMLParser):
             self.parts.append("\n" + "  " * indent + marker + " ")
         elif tag == "br":
             self.parts.append("\n")
+        elif tag == "p" and attrs.get("data-cell"):
+            # A paragraph inside a table cell: lines of one cell are joined with " / ".
+            if self.parts and not self.parts[-1].endswith((" | ", "\n")):
+                self.parts.append(" / ")
         elif tag in ("p", "blockquote"):
             self.parts.append("\n")
 

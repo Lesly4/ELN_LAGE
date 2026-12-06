@@ -218,18 +218,9 @@ body { background: var(--eln-bg); color: #1d2430; font-size: .95rem; }
 .settings-table td { padding: .25rem; }
 .setting-chip { display: inline-block; background: #eef3f8; border-radius: .3rem; padding: .05rem .4rem; margin: .1rem .25rem .1rem 0; white-space: nowrap; }
 
-/* ---------- Tables in entries ---------- */
-.ql-toolbar .ql-formats button i.bi { font-size: 1rem; line-height: 1; color: #444; }
-.ql-toolbar .ql-formats button:hover i.bi { color: #06c; }
-.ql-toolbar .table-action { display: none !important; }
-.ql-toolbar.in-table .table-action { display: inline-block !important; }
-.table-picker { position: absolute; z-index: 20; top: 100%; left: 0; background: #fff; border: 1px solid #dee2e6;
-                border-radius: .4rem; box-shadow: 0 .4rem 1rem rgba(0,0,0,.12); padding: .5rem; }
-.table-picker-grid { display: grid; gap: 3px; }
-.table-picker-grid span { width: 16px; height: 16px; border: 1px solid #cdd3db; border-radius: 2px; cursor: pointer; }
-.table-picker-grid span.on { background: #cfe2ff; border-color: #6ea8fe; }
-.table-picker-label { font-size: .75rem; color: var(--eln-muted); margin-top: .35rem; text-align: center; white-space: nowrap; }
+/* ---------- Tables in entries (quill-table-better) ---------- */
 /* Same look in the editor and in the notebook */
-.ql-editor table { border-collapse: collapse; margin: .4rem 0; }
-.ql-editor table td { border: 1px solid #c9d0d8; padding: .25rem .5rem; min-width: 3rem; }
-.ql-editor table tr:first-child td { background: #f4f6f9; font-weight: 500; }
+.rich-content .ql-editor table, .richtext-editor .ql-editor table { border-collapse: collapse; margin: .4rem 0; }
+.rich-content .ql-editor td, .rich-content .ql-editor th { border: 1px solid #c9d0d8; padding: .25rem .5rem; vertical-align: top; }
+.rich-content .ql-editor th, .rich-content .ql-editor thead td { background: #f4f6f9; font-weight: 600; }
+.rich-content .ql-editor td p, .rich-content .ql-editor th p { margin: 0; }
