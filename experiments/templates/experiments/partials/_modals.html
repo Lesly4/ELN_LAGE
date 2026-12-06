@@ -1,0 +1,81 @@
+{% comment %}
+  Pop-up forms (Bootstrap modals) for adding things without leaving the page.
+  If a form has errors, the server shows it again on its own page.
+  ({# ... #} comments must fit on one line; use {% comment %} for longer ones.)
+{% endcomment %}
+
+<div class="modal fade" id="modal-entry" tabindex="-1" aria-labelledby="modal-entry-title">
+  <div class="modal-dialog modal-xl modal-dialog-scrollable">
+    <form class="modal-content" method="post" action="{% url 'experiments:entry_create' experiment.pk %}">
+      {% csrf_token %}
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="modal-entry-title"><i class="bi bi-pencil-square me-2"></i>New notebook entry</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row">
+          <div class="col-md-6">{% include "field.html" with field=entry_form.entry_type %}</div>
+          <div class="col-md-6">{% include "field.html" with field=entry_form.occurred_at %}</div>
+        </div>
+        {% include "field.html" with field=entry_form.content %}
+        <div class="row">
+          {% if samples %}<div class="col-md-6">{% include "field.html" with field=entry_form.samples %}</div>{% endif %}
+          {% if entries %}<div class="col-md-6">{% include "field.html" with field=entry_form.amends %}</div>{% endif %}
+        </div>
+      </div>
+      <div class="modal-footer justify-content-between">
+        <span class="small text-muted"><i class="bi bi-clock-history"></i> You can edit entries later; every previous version is kept.</span>
+        <div><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-primary"><i class="bi bi-check-lg"></i> Save entry</button></div>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="modal fade" id="modal-upload" tabindex="-1" aria-labelledby="modal-upload-title">
+  <div class="modal-dialog modal-lg">
+    <form class="modal-content" method="post" enctype="multipart/form-data" action="{% url 'experiments:attachment_upload' experiment.pk %}">
+      {% csrf_token %}
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="modal-upload-title"><i class="bi bi-upload me-2"></i>Upload files</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        {% include "field.html" with field=upload_form.files %}
+        <div class="row">
+          <div class="col-md-5">{% include "field.html" with field=upload_form.category %}</div>
+          <div class="col-md-7">{% include "field.html" with field=upload_form.description %}</div>
+        </div>
+        {% if entries %}{% include "field.html" with field=upload_form.entry %}{% endif %}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-primary"><i class="bi bi-upload"></i> Upload</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="modal fade" id="modal-sample" tabindex="-1" aria-labelledby="modal-sample-title">
+  <div class="modal-dialog modal-lg">
+    <form class="modal-content" method="post" action="{% url 'experiments:sample_create' experiment.pk %}">
+      {% csrf_token %}
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="modal-sample-title"><i class="bi bi-eyedropper me-2"></i>Add a sample</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row">
+          <div class="col-md-4">{% include "field.html" with field=sample_form.label %}</div>
+          <div class="col-md-8">{% include "field.html" with field=sample_form.sample_type %}</div>
+        </div>
+        {% include "field.html" with field=sample_form.condition %}
+        {% include "field.html" with field=sample_form.description %}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-primary"><i class="bi bi-check-lg"></i> Save sample</button>
+      </div>
+    </form>
+  </div>
+</div>

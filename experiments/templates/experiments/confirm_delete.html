@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Delete{% endblock %}
+{% block breadcrumbs %}<a href="{% url 'experiments:list' %}">Experiments</a><i class="bi bi-chevron-right mx-2"></i><a href="{{ experiment.get_absolute_url }}">{{ experiment.identifier }}</a><i class="bi bi-chevron-right mx-2"></i>Delete{% endblock %}
+
 {% block content %}
-<nav class="small mb-2"><a href="{% url 'experiments:list' %}">Experiments</a> / <a href="{{ experiment.get_absolute_url }}">{{ experiment.identifier }}</a> / Delete</nav>
 <div class="row"><div class="col-lg-7">
 <div class="eln-card">
   <div class="eln-card-header text-danger"><span><i class="bi bi-trash me-2"></i>Delete {{ object_label }}?</span></div>

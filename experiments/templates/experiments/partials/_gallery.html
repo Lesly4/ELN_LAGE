@@ -1,0 +1,15 @@
+{# Image thumbnails. Context: images, experiment #}
+      {% if images %}
+      <div class="p-3 border-bottom">
+        <div class="eln-section-title">Images</div>
+        <div class="image-gallery">
+          {% for a in images %}
+            <a class="gallery-item" href="{% url 'experiments:attachment_download' experiment.pk a.pk %}?inline=1" target="_blank">
+              <img src="{% url 'experiments:attachment_download' experiment.pk a.pk %}?inline=1" alt="{{ a.description|default:a.original_name }}" loading="lazy">
+              <span>{{ a.description|default:a.original_name|truncatechars:40 }}</span>
+            </a>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+

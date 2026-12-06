@@ -1,0 +1,32 @@
+{# Table of uploaded files. Context: attachments, experiment #}
+      {% if attachments %}
+      <div class="table-responsive">
+      <table class="table eln-table">
+        <thead><tr><th style="min-width: 15rem">File</th><th>Category</th><th>Description</th><th>Size</th><th>Uploaded</th><th>SHA-256</th><th></th></tr></thead>
+        <tbody>
+        {% for a in attachments %}
+          <tr>
+            <td><a href="{% url 'experiments:attachment_download' experiment.pk a.pk %}"><i class="bi {% if a.is_previewable_image %}bi-file-earmark-image{% else %}bi-file-earmark{% endif %} me-1"></i>{{ a.original_name }}</a>
+              {% if a.entry %}<div class="small text-muted">entry of <a href="#entry-{{ a.entry.pk }}">{{ a.entry.occurred_at|date:"Y-m-d H:i" }}</a></div>{% endif %}</td>
+            <td><span class="small">{{ a.get_category_display }}</span></td>
+            <td class="small text-muted">{{ a.description }}
+              {% if a.last_edited_at %}<div><a class="badge text-bg-light text-decoration-none" data-bs-toggle="collapse" href="#file-history-{{ a.pk }}"><i class="bi bi-clock-history"></i> edited {{ a.revisions.all|length }}×</a></div>
+              <div class="collapse" id="file-history-{{ a.pk }}"><div class="entry-history mt-1">
+                {% for rev in a.revisions.all %}<div class="history-item">
+                  <div class="text-muted">Replaced {{ rev.edited_at|date:"Y-m-d H:i" }} by {{ rev.edited_by }}</div>
+                  <div class="history-content">{{ rev.get_category_display }}{% if rev.description %} · {{ rev.description }}{% endif %}{% if rev.entry_label %} · entry: {{ rev.entry_label }}{% endif %}</div>
+                </div>{% endfor %}
+              </div></div>{% endif %}</td>
+            <td class="text-nowrap small">{{ a.size|filesizeformat }}</td>
+            <td class="small text-nowrap">{{ a.uploaded_at|date:"Y-m-d H:i" }}<br><span class="text-muted">{{ a.uploaded_by }}</span></td>
+            <td><code class="small" title="{{ a.sha256 }}">{{ a.sha256|slice:":12" }}…</code></td>
+            <td class="text-end text-nowrap entry-actions"><a href="{% url 'experiments:attachment_update' experiment.pk a.pk %}" title="Edit information"><i class="bi bi-pencil"></i></a>
+              <a href="{% url 'experiments:attachment_delete' experiment.pk a.pk %}" title="Delete" class="text-danger"><i class="bi bi-trash"></i></a></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% else %}
+        <div class="empty-state"><i class="bi bi-paperclip"></i>No files yet. Upload raw data, images, protocols or scripts.</div>
+      {% endif %}

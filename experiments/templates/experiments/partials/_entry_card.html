@@ -1,0 +1,44 @@
+{% load eln_extras %}
+{# One notebook entry in the timeline. Context: entry, experiment #}
+<div class="timeline-entry" data-type="{{ entry.entry_type }}">
+  <div class="timeline-time">{{ entry.occurred_at|date:"H:i" }}</div>
+  <div class="timeline-card type-{{ entry.entry_type }}" id="entry-{{ entry.pk }}">
+    <div class="entry-head">
+      <span class="type-badge"><i class="bi {{ entry.entry_type|entry_icon }}"></i>{{ entry.get_entry_type_display }}</span>
+      <span class="d-flex align-items-center gap-2"><span><i class="bi bi-person"></i> {{ entry.author }}</span>
+        <span title="When the entry was typed in the ELN"><i class="bi bi-keyboard"></i> {{ entry.recorded_at|date:"Y-m-d H:i" }}</span>
+        {% if entry.last_edited_at %}<a class="badge text-bg-light text-decoration-none" data-bs-toggle="collapse" href="#history-{{ entry.pk }}" title="Show previous versions"><i class="bi bi-clock-history"></i> edited {{ entry.revisions.all|length }}×</a>{% endif %}
+        <span class="entry-actions">
+          <a href="{% url 'experiments:entry_update' experiment.pk entry.pk %}" title="Edit"><i class="bi bi-pencil"></i></a>
+          <a href="{% url 'experiments:entry_delete' experiment.pk entry.pk %}" title="Delete" class="text-danger"><i class="bi bi-trash"></i></a>
+        </span></span>
+    </div>
+    {% if entry.amends %}<div class="amend-note amends"><i class="bi bi-arrow-return-left"></i> Amends the entry of <a href="#entry-{{ entry.amends.pk }}">{{ entry.amends.occurred_at|date:"Y-m-d H:i" }}</a>{% if entry.amends.is_deleted %} (since deleted){% endif %}</div>{% endif %}
+    <div class="entry-content rich-content ql-snow"><div class="ql-editor">{{ entry.content|rich }}</div></div>
+    {% if entry.attachments.all %}<div class="mt-2 d-flex flex-wrap gap-2">
+      {% for a in entry.attachments.all %}
+        {% if a.is_previewable_image %}
+          <a href="{% url 'experiments:attachment_download' experiment.pk a.pk %}?inline=1" target="_blank" title="{{ a.original_name }}"><img class="entry-thumb" src="{% url 'experiments:attachment_download' experiment.pk a.pk %}?inline=1" alt="{{ a.description|default:a.original_name }}"></a>
+        {% else %}
+          <a class="file-chip" href="{% url 'experiments:attachment_download' experiment.pk a.pk %}"><i class="bi bi-file-earmark"></i> {{ a.original_name }}</a>
+        {% endif %}
+      {% endfor %}
+    </div>{% endif %}
+    {% if entry.samples.all %}<div class="mt-2">{% for s in entry.samples.all %}<span class="sample-chip">{{ s.label }}</span>{% endfor %}</div>{% endif %}
+    {% if entry.last_edited_at %}
+    <div class="collapse" id="history-{{ entry.pk }}">
+      <div class="entry-history mt-2">
+        <div class="eln-section-title">Previous versions</div>
+        {% for rev in entry.revisions.all %}
+          <div class="history-item">
+            <div class="small text-muted">Replaced {{ rev.edited_at|date:"Y-m-d H:i" }} by {{ rev.edited_by }}{% if rev.reason %} · <em>{{ rev.reason }}</em>{% endif %}</div>
+            <div class="small"><strong>{{ rev.get_entry_type_display }}</strong>, {{ rev.occurred_at|date:"Y-m-d H:i" }}{% if rev.sample_labels %} · samples: {{ rev.sample_labels }}{% endif %}</div>
+            <div class="history-content rich-content ql-snow"><div class="ql-editor">{{ rev.content|rich }}</div></div>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+    {% for amendment in entry.amendments.all %}{% if not amendment.is_deleted %}<div class="amend-note amended"><i class="bi bi-exclamation-circle"></i> Corrected by the entry of <a href="#entry-{{ amendment.pk }}">{{ amendment.occurred_at|date:"Y-m-d H:i" }}</a></div>{% endif %}{% endfor %}
+  </div>
+</div>

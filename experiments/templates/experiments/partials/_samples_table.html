@@ -1,0 +1,25 @@
+{# Table of samples. Context: samples, experiment #}
+      {% if samples %}
+      <div class="table-responsive">
+      <table class="table eln-table">
+        <thead><tr><th>Label</th><th>Type</th><th>Condition</th><th>Description</th><th class="text-center">Entries</th><th></th></tr></thead>
+        <tbody>
+        {% for sample in samples %}
+          <tr>
+            <td><span class="sample-chip fs-6">{{ sample.label }}</span></td>
+            <td>{{ sample.sample_type|default:"–" }}</td>
+            <td>{{ sample.condition|default:"–" }}</td>
+            <td class="small text-muted">{{ sample.description|default:"" }}</td>
+            <td class="text-center">{{ sample.entry_count }}</td>
+            <td class="text-end text-nowrap entry-actions">
+              <a href="{% url 'experiments:sample_update' experiment.pk sample.pk %}" title="Edit"><i class="bi bi-pencil"></i></a>
+              <a href="{% url 'experiments:sample_delete' experiment.pk sample.pk %}" title="Delete" class="text-danger"><i class="bi bi-trash"></i></a>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% else %}
+        <div class="empty-state"><i class="bi bi-eyedropper"></i>No samples yet.</div>
+      {% endif %}

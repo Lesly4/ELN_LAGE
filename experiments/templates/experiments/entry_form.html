@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}{% if object %}Edit entry{% else %}New entry{% endif %}{% endblock %}
+{% block breadcrumbs %}<a href="{% url 'experiments:list' %}">Experiments</a><i class="bi bi-chevron-right mx-2"></i><a href="{{ experiment.get_absolute_url }}">{{ experiment.identifier }}</a><i class="bi bi-chevron-right mx-2"></i>{% if object %}Edit entry{% else %}New entry{% endif %}{% endblock %}
+
 {% block content %}
-<nav class="small mb-2"><a href="{% url 'experiments:list' %}">Experiments</a> / <a href="{{ experiment.get_absolute_url }}">{{ experiment.identifier }}</a> / {% if object %}Edit entry{% else %}New entry{% endif %}</nav>
 <div class="row"><div class="col-lg-8">
 <div class="eln-card">
   <div class="eln-card-header"><span>{% if object %}Edit entry{% else %}New entry{% endif %} · <span class="eln-id">{{ experiment.identifier }}</span> {{ experiment.title }}</span></div>

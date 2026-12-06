@@ -437,3 +437,36 @@ for delete previews, and for JSON. JSON `format_version` 1.4: `content` is
 plain text, `content_html` keeps the formatting (also in revisions).
 
 New dependency: `pip install -r requirements.txt`.
+
+---
+
+## Step 14. A professional page structure
+
+**Application shell** (`templates/base.html`):
+- a fixed **left sidebar** with "New experiment", navigation, the 5 most
+  recently changed experiments (coloured dot = status), the admin link and the
+  user at the bottom. On small screens it becomes a slide-in panel
+  (Bootstrap `offcanvas-lg`), opened with the ☰ button;
+- a slim **top bar** with breadcrumbs. Each page fills `{% block breadcrumbs %}`;
+- the login page uses `{% block public_content %}` and has no sidebar.
+
+**Context processor.** The sidebar appears on every page, so every view would
+need to pass the recent experiments. Instead, `experiments/context_processors.py`
+adds `sidebar_recent` to every template; it is registered in
+`settings.TEMPLATES[...]["OPTIONS"]["context_processors"]`.
+
+**Experiment page**: a header (ID, status, title, description, actions on the
+right), then two columns: the tabs on the left (Notebook, Files, Samples,
+Scientific context) and a sticky **summary panel** on the right (details and
+counts). Forms for a new entry, an upload or a sample open in **modals**
+(pop-up windows) instead of taking space on the page.
+
+**Partial templates.** The page was split into smaller files in
+`experiments/templates/experiments/partials/` (`_entry_card.html`,
+`_files_table.html`, `_samples_table.html`, `_gallery.html`, `_modals.html`),
+included with `{% include %}`. Shorter files are easier to read and change.
+
+**Experiment list**: summary cards per status (click to filter) above the table.
+
+Template tip learned on the way: `{# ... #}` comments must fit on **one line**;
+for longer comments use `{% comment %} ... {% endcomment %}`.

@@ -132,8 +132,27 @@ class ExperimentViewTests(TestCase):
         Experiment.objects.create(title="Confocal imaging", responsible=self.user, created_by=self.user)
         Experiment.objects.create(title="Western blot", responsible=self.user, created_by=self.user)
         response = self.client.get(reverse("experiments:list"), {"q": "confocal"})
-        self.assertContains(response, "Confocal imaging")
-        self.assertNotContains(response, "Western blot")
+        # Check the table's data, not the whole page: the sidebar lists recent experiments too.
+        titles = [e.title for e in response.context["experiment_list"]]
+        self.assertEqual(titles, ["Confocal imaging"])
+
+
+class LayoutTests(TestCase):
+    def test_sidebar_lists_recent_experiments_and_status_cards_count(self):
+        user = User.objects.create_user("jo", password="pw-test-123")
+        self.client.force_login(user)
+        Experiment.objects.create(title="Done one", status="completed", responsible=user, created_by=user)
+        Experiment.objects.create(title="Running", status="in_progress", responsible=user, created_by=user)
+        response = self.client.get(reverse("experiments:list"))
+        self.assertEqual(len(response.context["sidebar_recent"]), 2)
+        cards = {value: count for value, label, count in response.context["status_cards"]}
+        self.assertEqual(cards["completed"], 1)
+        self.assertEqual(cards["in_progress"], 1)
+        self.assertEqual(response.context["total_count"], 2)
+
+    def test_login_page_has_no_sidebar(self):
+        response = self.client.get(reverse("login"))
+        self.assertNotContains(response, 'class="sidebar')
 
 
 class ExportTests(TestCase):

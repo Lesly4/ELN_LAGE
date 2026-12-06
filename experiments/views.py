@@ -53,6 +53,12 @@ class ExperimentListView(LoginRequiredMixin, ListView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["statuses"] = Experiment.Status.choices
+        # Number of experiments per status, for the summary cards at the top.
+        by_status = dict(Experiment.objects.order_by().values_list("status").annotate(n=Count("id")))
+        context["status_cards"] = [
+            (value, label, by_status.get(value, 0)) for value, label in Experiment.Status.choices
+        ]
+        context["total_count"] = sum(by_status.values())
         context["q"] = self.request.GET.get("q", "")
         context["current_status"] = self.request.GET.get("status", "")
         return context

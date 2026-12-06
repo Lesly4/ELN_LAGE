@@ -1,279 +1,141 @@
 {% extends "base.html" %}
 {% load eln_extras %}
 {% block title %}{{ experiment.identifier }} {{ experiment.title }}{% endblock %}
+
+{% block breadcrumbs %}
+  <a href="{% url 'experiments:list' %}">Experiments</a><i class="bi bi-chevron-right mx-2"></i><span>{{ experiment.identifier }}</span>
+{% endblock %}
+
 {% block content %}
-
-<nav class="small mb-2"><a href="{% url 'experiments:list' %}">Experiments</a> / {{ experiment.identifier }}</nav>
-
-{# ---------- Header ---------- #}
-<div class="eln-card p-4 mb-4 eln-page-header">
-  <div class="d-flex justify-content-between align-items-start gap-3">
-    <div>
+{# ================= Page header: identity and main actions ================= #}
+<header class="page-header">
+  <div class="page-header-main">
+    <div class="d-flex align-items-center gap-2 mb-1">
       <span class="eln-id">{{ experiment.identifier }}</span>
-      <span class="status-pill status-{{ experiment.status }} ms-2"><i class="bi {{ experiment.status|status_icon }}"></i>{{ experiment.get_status_display }}</span>
-      <h1>{{ experiment.title }}</h1>
-      {% if experiment.summary %}<p class="text-muted mb-3">{{ experiment.summary }}</p>{% endif %}
+      <span class="status-pill status-{{ experiment.status }}"><i class="bi {{ experiment.status|status_icon }}"></i>{{ experiment.get_status_display }}</span>
     </div>
-    <div class="d-flex gap-2">
-      <div class="dropdown">
-        <button class="btn btn-outline-secondary btn-sm dropdown-toggle text-nowrap" data-bs-toggle="dropdown"><i class="bi bi-download"></i> Export</button>
+    <h1>{{ experiment.title }}</h1>
+    {% if experiment.summary %}<p class="page-subtitle">{{ experiment.summary }}</p>{% endif %}
+  </div>
+  <div class="page-actions">
+    <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#modal-entry"><i class="bi bi-plus-lg"></i> New entry</button>
+    <div class="btn-group">
+      <button class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modal-upload" title="Upload files"><i class="bi bi-upload"></i></button>
+      <a class="btn btn-outline-secondary" href="{% url 'experiments:update' experiment.pk %}" title="Edit details"><i class="bi bi-pencil"></i></a>
+      <div class="btn-group">
+        <button class="btn btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" title="Export"><i class="bi bi-download"></i></button>
         <ul class="dropdown-menu dropdown-menu-end">
+          <li><h6 class="dropdown-header">Export experiment</h6></li>
           <li><a class="dropdown-item" href="{% url 'experiments:export' experiment.pk 'pdf' %}"><i class="bi bi-file-earmark-pdf me-2"></i>PDF report</a></li>
           <li><a class="dropdown-item" href="{% url 'experiments:export' experiment.pk 'json' %}"><i class="bi bi-filetype-json me-2"></i>JSON data</a></li>
         </ul>
       </div>
-      <a class="btn btn-outline-secondary btn-sm text-nowrap" href="{% url 'experiments:update' experiment.pk %}"><i class="bi bi-pencil"></i> Edit details</a>
     </div>
   </div>
-  <div class="eln-meta">
-    <span><i class="bi bi-person"></i>Responsible <strong>{{ experiment.responsible }}</strong></span>
-    <span><i class="bi bi-calendar3"></i><strong>{{ experiment.start_date|date:"Y-m-d" }}</strong>{% if experiment.end_date %} to <strong>{{ experiment.end_date|date:"Y-m-d" }}</strong>{% endif %}</span>
-    {% if experiment.location %}<span><i class="bi bi-geo-alt"></i><strong>{{ experiment.location }}</strong></span>{% endif %}
-    <span><i class="bi bi-clock-history"></i>Updated {{ experiment.updated_at|date:"Y-m-d H:i" }}</span>
-  </div>
-</div>
+</header>
 
-{# ---------- Tabs ---------- #}
-<ul class="nav eln-tabs mb-3" role="tablist">
-  <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#notebook" type="button">
-    <i class="bi bi-journal-text me-1"></i>Notebook <span class="badge text-bg-light">{{ entries|length }}</span></button></li>
-  <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#files" type="button">
-    <i class="bi bi-paperclip me-1"></i>Files <span class="badge text-bg-light">{{ attachments|length }}</span></button></li>
-  <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#overview" type="button">
-    <i class="bi bi-info-circle me-1"></i>Overview</button></li>
-  <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#samples" type="button">
-    <i class="bi bi-eyedropper me-1"></i>Samples <span class="badge text-bg-light">{{ samples|length }}</span></button></li>
-</ul>
+<div class="row g-4">
+  {# ================= Main column: tabs ================= #}
+  <div class="col-xl-9">
+    <ul class="nav eln-tabs" role="tablist">
+      <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#notebook" type="button">
+        <i class="bi bi-journal-text"></i> Notebook <span class="tab-count">{{ entries|length }}</span></button></li>
+      <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#files" type="button">
+        <i class="bi bi-paperclip"></i> Files <span class="tab-count">{{ attachments|length }}</span></button></li>
+      <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#samples" type="button">
+        <i class="bi bi-eyedropper"></i> Samples <span class="tab-count">{{ samples|length }}</span></button></li>
+      <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#context" type="button">
+        <i class="bi bi-lightbulb"></i> Scientific context</button></li>
+    </ul>
 
-<div class="tab-content">
-
-  {# ===== Notebook tab: timeline of entries ===== #}
-  <div class="tab-pane fade show active" id="notebook">
-    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
-      <div class="d-flex flex-wrap gap-1" id="type-filters">
-        <button class="type-chip active" data-type="all">All</button>
-        {% for value, label, count in type_counts %}
-          <button class="type-chip type-{{ value }}" data-type="{{ value }}"><i class="bi {{ value|entry_icon }}" style="color: var(--type-color)"></i> {{ label }} <span class="text-muted">{{ count }}</span></button>
-        {% endfor %}
-      </div>
-      <button class="btn btn-primary btn-sm" data-bs-toggle="collapse" data-bs-target="#new-entry"><i class="bi bi-plus-lg"></i> New entry</button>
-    </div>
-
-    <div class="collapse {% if not entries %}show{% endif %}" id="new-entry">
-      <div class="eln-card mb-3">
-        <div class="eln-card-header"><span><i class="bi bi-pencil-square me-2"></i>New notebook entry</span></div>
-        <form method="post" action="{% url 'experiments:entry_create' experiment.pk %}" class="p-3">
-          {% csrf_token %}
-          <div class="row">
-            <div class="col-md-6">{% include "field.html" with field=entry_form.entry_type %}</div>
-            <div class="col-md-6">{% include "field.html" with field=entry_form.occurred_at %}</div>
+    <div class="tab-content tab-panel">
+      {# ----- Notebook ----- #}
+      <div class="tab-pane fade show active" id="notebook">
+        <div class="panel-toolbar">
+          <div class="d-flex flex-wrap gap-1" id="type-filters">
+            <button class="type-chip active" data-type="all">All <span class="text-muted">{{ entries|length }}</span></button>
+            {% for value, label, count in type_counts %}
+              <button class="type-chip type-{{ value }}" data-type="{{ value }}"><i class="bi {{ value|entry_icon }}" style="color: var(--type-color)"></i> {{ label }} <span class="text-muted">{{ count }}</span></button>
+            {% endfor %}
           </div>
-          {% include "field.html" with field=entry_form.content %}
-          <div class="row">
-            {% if samples %}<div class="col-md-6">{% include "field.html" with field=entry_form.samples %}</div>{% endif %}
-            {% if entries %}<div class="col-md-6">{% include "field.html" with field=entry_form.amends %}</div>{% endif %}
-          </div>
-          <div class="d-flex justify-content-between align-items-center">
-            <span class="small text-muted"><i class="bi bi-clock-history"></i> You can edit entries later; every previous version is kept.</span>
-            <button class="btn btn-primary"><i class="bi bi-check-lg"></i> Save entry</button>
-          </div>
-        </form>
-      </div>
-    </div>
-
-    {% if entries %}
-      {% regroup entries by occurred_at|date:"l j F Y" as days %}
-      {% for day in days %}
-        <div class="timeline-day">{{ day.grouper }}</div>
-        {% for entry in day.list %}
-          <div class="timeline-entry" data-type="{{ entry.entry_type }}">
-            <div class="timeline-time">{{ entry.occurred_at|date:"H:i" }}</div>
-            <div class="timeline-card type-{{ entry.entry_type }}" id="entry-{{ entry.pk }}">
-              <div class="entry-head">
-                <span class="type-badge"><i class="bi {{ entry.entry_type|entry_icon }}"></i>{{ entry.get_entry_type_display }}</span>
-                <span class="d-flex align-items-center gap-2"><span><i class="bi bi-person"></i> {{ entry.author }}</span>
-                  <span title="When the entry was typed in the ELN"><i class="bi bi-keyboard"></i> {{ entry.recorded_at|date:"Y-m-d H:i" }}</span>
-                  {% if entry.last_edited_at %}<a class="badge text-bg-light text-decoration-none" data-bs-toggle="collapse" href="#history-{{ entry.pk }}" title="Show previous versions"><i class="bi bi-clock-history"></i> edited {{ entry.revisions.all|length }}×</a>{% endif %}
-                  <span class="entry-actions">
-                    <a href="{% url 'experiments:entry_update' experiment.pk entry.pk %}" title="Edit"><i class="bi bi-pencil"></i></a>
-                    <a href="{% url 'experiments:entry_delete' experiment.pk entry.pk %}" title="Delete" class="text-danger"><i class="bi bi-trash"></i></a>
-                  </span></span>
-              </div>
-              {% if entry.amends %}<div class="amend-note amends"><i class="bi bi-arrow-return-left"></i> Amends the entry of <a href="#entry-{{ entry.amends.pk }}">{{ entry.amends.occurred_at|date:"Y-m-d H:i" }}</a>{% if entry.amends.is_deleted %} (since deleted){% endif %}</div>{% endif %}
-              <div class="entry-content rich-content ql-snow"><div class="ql-editor">{{ entry.content|rich }}</div></div>
-              {% if entry.attachments.all %}<div class="mt-2 d-flex flex-wrap gap-2">
-                {% for a in entry.attachments.all %}
-                  {% if a.is_previewable_image %}
-                    <a href="{% url 'experiments:attachment_download' experiment.pk a.pk %}?inline=1" target="_blank" title="{{ a.original_name }}"><img class="entry-thumb" src="{% url 'experiments:attachment_download' experiment.pk a.pk %}?inline=1" alt="{{ a.description|default:a.original_name }}"></a>
-                  {% else %}
-                    <a class="file-chip" href="{% url 'experiments:attachment_download' experiment.pk a.pk %}"><i class="bi bi-file-earmark"></i> {{ a.original_name }}</a>
-                  {% endif %}
-                {% endfor %}
-              </div>{% endif %}
-              {% if entry.samples.all %}<div class="mt-2">{% for s in entry.samples.all %}<span class="sample-chip">{{ s.label }}</span>{% endfor %}</div>{% endif %}
-              {% if entry.last_edited_at %}
-              <div class="collapse" id="history-{{ entry.pk }}">
-                <div class="entry-history mt-2">
-                  <div class="eln-section-title">Previous versions</div>
-                  {% for rev in entry.revisions.all %}
-                    <div class="history-item">
-                      <div class="small text-muted">Replaced {{ rev.edited_at|date:"Y-m-d H:i" }} by {{ rev.edited_by }}{% if rev.reason %} · <em>{{ rev.reason }}</em>{% endif %}</div>
-                      <div class="small"><strong>{{ rev.get_entry_type_display }}</strong>, {{ rev.occurred_at|date:"Y-m-d H:i" }}{% if rev.sample_labels %} · samples: {{ rev.sample_labels }}{% endif %}</div>
-                      <div class="history-content rich-content ql-snow"><div class="ql-editor">{{ rev.content|rich }}</div></div>
-                    </div>
-                  {% endfor %}
-                </div>
-              </div>
-              {% endif %}
-              {% for amendment in entry.amendments.all %}{% if not amendment.is_deleted %}<div class="amend-note amended"><i class="bi bi-exclamation-circle"></i> Corrected by the entry of <a href="#entry-{{ amendment.pk }}">{{ amendment.occurred_at|date:"Y-m-d H:i" }}</a></div>{% endif %}{% endfor %}
-            </div>
-          </div>
-        {% endfor %}
-      {% endfor %}
-    {% else %}
-      <div class="eln-card empty-state"><i class="bi bi-journal"></i>No entries yet. Record your first observation above.</div>
-    {% endif %}
-  </div>
-
-  {# ===== Files tab: uploads, image gallery, file table ===== #}
-  <div class="tab-pane fade" id="files">
-    <div class="eln-card mb-3">
-      <div class="eln-card-header">
-        <span>Files and images</span>
-        <button class="btn btn-primary btn-sm" data-bs-toggle="collapse" data-bs-target="#upload-files"><i class="bi bi-upload"></i> Upload files</button>
-      </div>
-      <div class="collapse {% if not attachments %}show{% endif %}" id="upload-files">
-        <form method="post" enctype="multipart/form-data" action="{% url 'experiments:attachment_upload' experiment.pk %}" class="p-3 border-bottom bg-light">
-          {% csrf_token %}
-          {% include "field.html" with field=upload_form.files %}
-          <div class="row">
-            <div class="col-md-4">{% include "field.html" with field=upload_form.category %}</div>
-            <div class="col-md-8">{% include "field.html" with field=upload_form.description %}</div>
-          </div>
-          {% if entries %}{% include "field.html" with field=upload_form.entry %}{% endif %}
-          <button class="btn btn-primary btn-sm"><i class="bi bi-upload"></i> Upload</button>
-        </form>
-      </div>
-
-      {% if images %}
-      <div class="p-3 border-bottom">
-        <div class="eln-section-title">Images</div>
-        <div class="image-gallery">
-          {% for a in images %}
-            <a class="gallery-item" href="{% url 'experiments:attachment_download' experiment.pk a.pk %}?inline=1" target="_blank">
-              <img src="{% url 'experiments:attachment_download' experiment.pk a.pk %}?inline=1" alt="{{ a.description|default:a.original_name }}" loading="lazy">
-              <span>{{ a.description|default:a.original_name|truncatechars:40 }}</span>
-            </a>
+        </div>
+        {% if entries %}
+          {% regroup entries by occurred_at|date:"l j F Y" as days %}
+          {% for day in days %}
+            <div class="timeline-day">{{ day.grouper }}</div>
+            {% for entry in day.list %}{% include "experiments/partials/_entry_card.html" %}{% endfor %}
           {% endfor %}
-        </div>
-      </div>
-      {% endif %}
-
-      {% if attachments %}
-      <div class="table-responsive">
-      <table class="table eln-table">
-        <thead><tr><th>File</th><th>Category</th><th>Description</th><th>Size</th><th>Uploaded</th><th>SHA-256</th><th></th></tr></thead>
-        <tbody>
-        {% for a in attachments %}
-          <tr>
-            <td><a href="{% url 'experiments:attachment_download' experiment.pk a.pk %}"><i class="bi {% if a.is_previewable_image %}bi-file-earmark-image{% else %}bi-file-earmark{% endif %} me-1"></i>{{ a.original_name }}</a>
-              {% if a.entry %}<div class="small text-muted">entry of <a href="#entry-{{ a.entry.pk }}">{{ a.entry.occurred_at|date:"Y-m-d H:i" }}</a></div>{% endif %}</td>
-            <td><span class="small">{{ a.get_category_display }}</span></td>
-            <td class="small text-muted">{{ a.description }}
-              {% if a.last_edited_at %}<div><a class="badge text-bg-light text-decoration-none" data-bs-toggle="collapse" href="#file-history-{{ a.pk }}"><i class="bi bi-clock-history"></i> edited {{ a.revisions.all|length }}×</a></div>
-              <div class="collapse" id="file-history-{{ a.pk }}"><div class="entry-history mt-1">
-                {% for rev in a.revisions.all %}<div class="history-item">
-                  <div class="text-muted">Replaced {{ rev.edited_at|date:"Y-m-d H:i" }} by {{ rev.edited_by }}</div>
-                  <div class="history-content">{{ rev.get_category_display }}{% if rev.description %} · {{ rev.description }}{% endif %}{% if rev.entry_label %} · entry: {{ rev.entry_label }}{% endif %}</div>
-                </div>{% endfor %}
-              </div></div>{% endif %}</td>
-            <td class="text-nowrap small">{{ a.size|filesizeformat }}</td>
-            <td class="small text-nowrap">{{ a.uploaded_at|date:"Y-m-d H:i" }}<br><span class="text-muted">{{ a.uploaded_by }}</span></td>
-            <td><code class="small" title="{{ a.sha256 }}">{{ a.sha256|slice:":12" }}…</code></td>
-            <td class="text-end text-nowrap entry-actions"><a href="{% url 'experiments:attachment_update' experiment.pk a.pk %}" title="Edit information"><i class="bi bi-pencil"></i></a>
-              <a href="{% url 'experiments:attachment_delete' experiment.pk a.pk %}" title="Delete" class="text-danger"><i class="bi bi-trash"></i></a></td>
-          </tr>
-        {% endfor %}
-        </tbody>
-      </table>
-      </div>
-      {% else %}
-        <div class="empty-state"><i class="bi bi-paperclip"></i>No files yet. Upload raw data, images, protocols or scripts.</div>
-      {% endif %}
-    </div>
-  </div>
-
-  {# ===== Overview tab: scientific context and provenance ===== #}
-  <div class="tab-pane fade" id="overview">
-    <div class="row g-4">
-      <div class="col-lg-8">
-        <div class="eln-card p-4">
-          <div class="eln-section-title">Objective / rationale</div>
-          <p>{{ experiment.objective|linebreaksbr|default:"<span class='text-muted'>Not specified.</span>" }}</p>
-          <div class="eln-section-title mt-4">Hypothesis</div>
-          <p class="mb-0">{{ experiment.hypothesis|linebreaksbr|default:"<span class='text-muted'>Not specified.</span>" }}</p>
-        </div>
-      </div>
-      <div class="col-lg-4">
-        <div class="eln-card p-4">
-          <div class="eln-section-title mb-3">Record information</div>
-          <dl class="kv mb-0">
-            <dt>Identifier</dt><dd><span class="eln-id">{{ experiment.identifier }}</span></dd>
-            <dt>Created by</dt><dd>{{ experiment.created_by }}</dd>
-            <dt>Created on</dt><dd>{{ experiment.created_at|date:"Y-m-d H:i" }}</dd>
-            <dt>Last modified</dt><dd class="mb-0">{{ experiment.updated_at|date:"Y-m-d H:i" }}</dd>
-          </dl>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  {# ===== Samples tab ===== #}
-  <div class="tab-pane fade" id="samples">
-    <div class="eln-card">
-      <div class="eln-card-header">
-        <span>Samples and conditions</span>
-        <button class="btn btn-primary btn-sm" data-bs-toggle="collapse" data-bs-target="#new-sample"><i class="bi bi-plus-lg"></i> Add sample</button>
-      </div>
-      <div class="collapse {% if not samples %}show{% endif %}" id="new-sample">
-        <form method="post" action="{% url 'experiments:sample_create' experiment.pk %}" class="p-3 border-bottom bg-light">
-          {% csrf_token %}
-          <div class="row">
-            <div class="col-md-3">{% include "field.html" with field=sample_form.label %}</div>
-            <div class="col-md-4">{% include "field.html" with field=sample_form.sample_type %}</div>
-            <div class="col-md-5">{% include "field.html" with field=sample_form.condition %}</div>
+        {% else %}
+          <div class="empty-state"><i class="bi bi-journal"></i>
+            <p>No entries yet.</p>
+            <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#modal-entry"><i class="bi bi-plus-lg"></i> Write the first entry</button>
           </div>
-          {% include "field.html" with field=sample_form.description %}
-          <button class="btn btn-primary btn-sm"><i class="bi bi-check-lg"></i> Save sample</button>
-        </form>
+        {% endif %}
       </div>
-      {% if samples %}
-      <div class="table-responsive">
-      <table class="table eln-table">
-        <thead><tr><th>Label</th><th>Type</th><th>Condition</th><th>Description</th><th class="text-center">Entries</th><th></th></tr></thead>
-        <tbody>
-        {% for sample in samples %}
-          <tr>
-            <td><span class="sample-chip fs-6">{{ sample.label }}</span></td>
-            <td>{{ sample.sample_type|default:"–" }}</td>
-            <td>{{ sample.condition|default:"–" }}</td>
-            <td class="small text-muted">{{ sample.description|default:"" }}</td>
-            <td class="text-center">{{ sample.entry_count }}</td>
-            <td class="text-end text-nowrap entry-actions">
-              <a href="{% url 'experiments:sample_update' experiment.pk sample.pk %}" title="Edit"><i class="bi bi-pencil"></i></a>
-              <a href="{% url 'experiments:sample_delete' experiment.pk sample.pk %}" title="Delete" class="text-danger"><i class="bi bi-trash"></i></a>
-            </td>
-          </tr>
-        {% endfor %}
-        </tbody>
-      </table>
+
+      {# ----- Files ----- #}
+      <div class="tab-pane fade" id="files">
+        <div class="panel-toolbar">
+          <span class="text-muted small">Raw data, images, protocols and scripts. Each file gets a SHA-256 checksum.</span>
+          <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#modal-upload"><i class="bi bi-upload"></i> Upload files</button>
+        </div>
+        {% include "experiments/partials/_gallery.html" %}
+        {% include "experiments/partials/_files_table.html" %}
       </div>
-      {% else %}
-        <div class="empty-state"><i class="bi bi-eyedropper"></i>No samples yet.</div>
-      {% endif %}
+
+      {# ----- Samples ----- #}
+      <div class="tab-pane fade" id="samples">
+        <div class="panel-toolbar">
+          <span class="text-muted small">Samples and experimental conditions studied in this experiment.</span>
+          <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#modal-sample"><i class="bi bi-plus-lg"></i> Add sample</button>
+        </div>
+        {% include "experiments/partials/_samples_table.html" %}
+      </div>
+
+      {# ----- Scientific context ----- #}
+      <div class="tab-pane fade" id="context">
+        <div class="context-block">
+          <div class="eln-section-title">Objective / rationale</div>
+          <div>{{ experiment.objective|linebreaksbr|default:"<span class='text-muted'>Not specified.</span>" }}</div>
+        </div>
+        <div class="context-block">
+          <div class="eln-section-title">Hypothesis</div>
+          <div>{{ experiment.hypothesis|linebreaksbr|default:"<span class='text-muted'>Not specified.</span>" }}</div>
+        </div>
+        <a class="btn btn-sm btn-outline-secondary" href="{% url 'experiments:update' experiment.pk %}"><i class="bi bi-pencil"></i> Edit</a>
+      </div>
     </div>
   </div>
+
+  {# ================= Side panel: summary ================= #}
+  <aside class="col-xl-3">
+    <div class="side-panel">
+      <div class="eln-card">
+        <div class="eln-card-header">Details</div>
+        <dl class="kv p-3 mb-0">
+          <dt>Responsible</dt><dd><i class="bi bi-person me-1"></i>{{ experiment.responsible }}</dd>
+          <dt>Dates</dt><dd><i class="bi bi-calendar3 me-1"></i>{{ experiment.start_date|date:"Y-m-d" }}{% if experiment.end_date %} → {{ experiment.end_date|date:"Y-m-d" }}{% endif %}</dd>
+          {% if experiment.location %}<dt>Location</dt><dd><i class="bi bi-geo-alt me-1"></i>{{ experiment.location }}</dd>{% endif %}
+          <dt>Created</dt><dd>{{ experiment.created_at|date:"Y-m-d H:i" }} · {{ experiment.created_by }}</dd>
+          <dt>Last modified</dt><dd class="mb-0">{{ experiment.updated_at|date:"Y-m-d H:i" }}</dd>
+        </dl>
+      </div>
+      <div class="eln-card">
+        <div class="eln-card-header">Contents</div>
+        <ul class="stat-list">
+          <li><span><i class="bi bi-journal-text"></i> Entries</span><strong>{{ entries|length }}</strong></li>
+          {% for value, label, count in type_counts %}
+            <li class="stat-sub type-{{ value }}"><span><i class="bi {{ value|entry_icon }}" style="color: var(--type-color)"></i> {{ label }}</span><span>{{ count }}</span></li>
+          {% endfor %}
+          <li><span><i class="bi bi-paperclip"></i> Files</span><strong>{{ attachments|length }}</strong></li>
+          <li><span><i class="bi bi-eyedropper"></i> Samples</span><strong>{{ samples|length }}</strong></li>
+        </ul>
+      </div>
+    </div>
+  </aside>
 </div>
+
+{% include "experiments/partials/_modals.html" %}
 {% endblock %}
 
 {% block scripts %}
