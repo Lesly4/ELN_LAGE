@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Edit file information{% endblock %}
+{% block content %}
+<nav class="small mb-2"><a href="{% url 'experiments:list' %}">Experiments</a> / <a href="{{ experiment.get_absolute_url }}#files">{{ experiment.identifier }}</a> / Edit file information</nav>
+<div class="row g-4">
+  <div class="col-lg-8">
+    <div class="eln-card">
+      <div class="eln-card-header"><span><i class="bi bi-pencil me-2"></i>Edit file information</span></div>
+      <form method="post" class="p-3">
+        {% csrf_token %}
+        {% include "form_fields.html" %}
+        <p class="small text-muted"><i class="bi bi-clock-history"></i> The current information is saved in the file's history before your changes are applied.</p>
+        <button class="btn btn-primary"><i class="bi bi-check-lg"></i> Save</button>
+        <a class="btn btn-outline-secondary" href="{{ experiment.get_absolute_url }}#files">Cancel</a>
+      </form>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="eln-card p-3">
+      {% if object.is_previewable_image %}<img class="img-fluid rounded mb-3" src="{% url 'experiments:attachment_download' experiment.pk object.pk %}?inline=1" alt="">{% endif %}
+      <div class="eln-section-title">File (cannot be changed)</div>
+      <dl class="kv mb-0 small">
+        <dt>Name</dt><dd>{{ object.original_name }}</dd>
+        <dt>Size</dt><dd>{{ object.size|filesizeformat }}</dd>
+        <dt>Type</dt><dd>{{ object.content_type }}</dd>
+        <dt>SHA-256</dt><dd><code class="text-break">{{ object.sha256 }}</code></dd>
+        <dt>Uploaded</dt><dd class="mb-0">{{ object.uploaded_at|date:"Y-m-d H:i" }} by {{ object.uploaded_by }}</dd>
+      </dl>
+      <p class="small text-muted mt-3 mb-0">To change the content, upload a new file and delete this one.</p>
+    </div>
+  </div>
+</div>
+{% endblock %}

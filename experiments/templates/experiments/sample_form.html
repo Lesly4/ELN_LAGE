@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}{% if object %}Edit sample{% else %}New sample{% endif %}{% endblock %}
+{% block content %}
+<nav class="small mb-2"><a href="{% url 'experiments:list' %}">Experiments</a> / <a href="{{ experiment.get_absolute_url }}">{{ experiment.identifier }}</a> / {% if object %}Edit sample{% else %}New sample{% endif %}</nav>
+<div class="row"><div class="col-lg-8">
+<div class="eln-card">
+  <div class="eln-card-header"><span>{% if object %}Edit sample{% else %}New sample{% endif %} · <span class="eln-id">{{ experiment.identifier }}</span> {{ experiment.title }}</span></div>
+  <form method="post" class="p-3">
+    {% csrf_token %}
+    {% include "form_fields.html" %}
+    {% if object and "sample" == "entry" %}<p class="small text-muted"><i class="bi bi-clock-history"></i> The current version will be saved in the entry's history before your changes are applied.</p>{% endif %}
+    <button class="btn btn-primary"><i class="bi bi-check-lg"></i> Save</button>
+    <a class="btn btn-outline-secondary" href="{{ experiment.get_absolute_url }}">Cancel</a>
+  </form>
+</div>
+</div></div>
+{% endblock %}

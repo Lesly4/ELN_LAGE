@@ -1,0 +1,422 @@
+"""Tests for the experiments app. Run with: python manage.py test"""
+
+import datetime
+
+from django.contrib.auth import get_user_model
+from django.db import IntegrityError
+from django.test import TestCase
+from django.urls import reverse
+
+from .forms import EntryForm
+from .models import Entry, Experiment, Sample
+
+User = get_user_model()
+
+
+class ExperimentModelTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("alice", password="pw-test-123")
+
+    def make_experiment(self, **kwargs):
+        defaults = {"title": "Test", "responsible": self.user, "created_by": self.user}
+        defaults.update(kwargs)
+        return Experiment.objects.create(**defaults)
+
+    def test_identifier_is_generated_and_incremented(self):
+        first = self.make_experiment(start_date=datetime.date(2026, 3, 3))
+        second = self.make_experiment(start_date=datetime.date(2026, 3, 9))
+        self.assertEqual(first.identifier, "EXP-2026-0001")
+        self.assertEqual(second.identifier, "EXP-2026-0002")
+
+    def test_identifier_counter_restarts_each_year(self):
+        self.make_experiment(start_date=datetime.date(2026, 12, 1))
+        new_year = self.make_experiment(start_date=datetime.date(2027, 1, 5))
+        self.assertEqual(new_year.identifier, "EXP-2027-0001")
+
+    def test_sample_labels_unique_within_experiment(self):
+        experiment = self.make_experiment()
+        Sample.objects.create(experiment=experiment, label="S1")
+        with self.assertRaises(IntegrityError):
+            Sample.objects.create(experiment=experiment, label="S1")
+
+    def test_same_sample_label_allowed_in_other_experiment(self):
+        Sample.objects.create(experiment=self.make_experiment(), label="S1")
+        Sample.objects.create(experiment=self.make_experiment(), label="S1")
+        self.assertEqual(Sample.objects.filter(label="S1").count(), 2)
+
+    def test_amendment_links_both_ways(self):
+        experiment = self.make_experiment()
+        original = Entry.objects.create(experiment=experiment, author=self.user, content="800 uM H2O2")
+        fix = Entry.objects.create(
+            experiment=experiment, author=self.user, content="Dose was ~10x too high", amends=original
+        )
+        self.assertEqual(list(original.amendments.all()), [fix])
+
+
+class EntryStrTests(TestCase):
+    def test_str_uses_local_time_not_utc(self):
+        user = User.objects.create_user("gus", password="pw-test-123")
+        exp = Experiment.objects.create(title="T", responsible=user, created_by=user)
+        entry = Entry.objects.create(
+            experiment=exp, author=user, content="x",
+            occurred_at=datetime.datetime(2026, 3, 9, 13, 0, tzinfo=datetime.timezone.utc),
+        )
+        self.assertIn("2026-03-09 14:00", str(entry))  # Europe/Rome is UTC+1 in March
+
+
+class EntryFormTests(TestCase):
+    def test_only_samples_of_this_experiment_are_offered(self):
+        user = User.objects.create_user("bob", password="pw-test-123")
+        exp_a = Experiment.objects.create(title="A", responsible=user, created_by=user)
+        exp_b = Experiment.objects.create(title="B", responsible=user, created_by=user)
+        sample_a = Sample.objects.create(experiment=exp_a, label="A1")
+        Sample.objects.create(experiment=exp_b, label="B1")
+        form = EntryForm(experiment=exp_a)
+        self.assertEqual(list(form.fields["samples"].queryset), [sample_a])
+
+
+class ExperimentViewTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("carol", password="pw-test-123")
+
+    def test_login_required(self):
+        response = self.client.get(reverse("experiments:list"))
+        self.assertRedirects(response, f"{reverse('login')}?next=/")
+
+    def test_create_experiment_records_creator(self):
+        self.client.force_login(self.user)
+        response = self.client.post(reverse("experiments:create"), {
+            "title": "HuH7 oxidative stress",
+            "status": "planned",
+            "responsible": self.user.pk,
+            "start_date": "2026-03-03",
+        })
+        experiment = Experiment.objects.get()
+        self.assertRedirects(response, experiment.get_absolute_url())
+        self.assertEqual(experiment.created_by, self.user)
+
+    def test_end_date_before_start_date_is_rejected(self):
+        self.client.force_login(self.user)
+        response = self.client.post(reverse("experiments:create"), {
+            "title": "Bad dates", "status": "planned", "responsible": self.user.pk,
+            "start_date": "2026-03-09", "end_date": "2026-03-03",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(Experiment.objects.exists())
+
+    def test_add_entry_and_sample_then_see_them_on_detail_page(self):
+        self.client.force_login(self.user)
+        experiment = Experiment.objects.create(title="E", responsible=self.user, created_by=self.user)
+        self.client.post(reverse("experiments:sample_create", args=[experiment.pk]),
+                         {"label": "CTRL-1h", "condition": "no H2O2"})
+        sample = experiment.samples.get()
+        self.client.post(reverse("experiments:entry_create", args=[experiment.pk]), {
+            "entry_type": "observation", "occurred_at": "2026-03-04T10:30",
+            "content": "Cells ~80% confluent", "samples": [sample.pk],
+        })
+        entry = experiment.entries.get()
+        self.assertEqual(entry.author, self.user)
+        response = self.client.get(experiment.get_absolute_url())
+        self.assertContains(response, "Cells ~80% confluent")
+        self.assertContains(response, "CTRL-1h")
+
+    def test_duplicate_sample_label_shows_form_error(self):
+        self.client.force_login(self.user)
+        experiment = Experiment.objects.create(title="E", responsible=self.user, created_by=self.user)
+        Sample.objects.create(experiment=experiment, label="S1")
+        response = self.client.post(reverse("experiments:sample_create", args=[experiment.pk]), {"label": "S1"})
+        self.assertContains(response, "already has a sample with this label")
+
+    def test_search_filters_list(self):
+        self.client.force_login(self.user)
+        Experiment.objects.create(title="Confocal imaging", responsible=self.user, created_by=self.user)
+        Experiment.objects.create(title="Western blot", responsible=self.user, created_by=self.user)
+        response = self.client.get(reverse("experiments:list"), {"q": "confocal"})
+        self.assertContains(response, "Confocal imaging")
+        self.assertNotContains(response, "Western blot")
+
+
+class ExportTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("dana", password="pw-test-123")
+        self.client.force_login(self.user)
+        self.experiment = Experiment.objects.create(title="HuH7 <stress> & imaging", responsible=self.user, created_by=self.user)
+        sample = Sample.objects.create(experiment=self.experiment, label="H2O2-1h", condition="800 µM")
+        first = Entry.objects.create(experiment=self.experiment, author=self.user, content="Added H2O2")
+        first.samples.add(sample)
+        Entry.objects.create(experiment=self.experiment, author=self.user, content="Dose ~10x too high", amends=first)
+
+    def test_json_export_contains_everything(self):
+        response = self.client.get(reverse("experiments:export", args=[self.experiment.pk, "json"]))
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('attachment; filename="EXP-', response["Content-Disposition"])
+        data = response.json()
+        self.assertEqual(data["experiment"]["identifier"], self.experiment.identifier)
+        self.assertEqual(data["export"]["exported_by"]["username"], "dana")
+        self.assertEqual(data["samples"][0]["condition"], "800 µM")
+        first, second = data["entries"]
+        self.assertEqual(first["samples"], ["H2O2-1h"])
+        self.assertEqual(second["amends"], first["id"])
+
+    def test_pdf_export_is_a_pdf(self):
+        response = self.client.get(reverse("experiments:export", args=[self.experiment.pk, "pdf"]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/pdf")
+        self.assertTrue(response.content.startswith(b"%PDF"))
+
+    def test_unknown_format_returns_404(self):
+        response = self.client.get(reverse("experiments:export", args=[self.experiment.pk, "docx"]))
+        self.assertEqual(response.status_code, 404)
+
+    def test_export_requires_login(self):
+        self.client.logout()
+        response = self.client.get(reverse("experiments:export", args=[self.experiment.pk, "json"]))
+        self.assertEqual(response.status_code, 302)
+
+
+class EditAndDeleteTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("erin", password="pw-test-123")
+        self.client.force_login(self.user)
+        self.experiment = Experiment.objects.create(title="E", responsible=self.user, created_by=self.user)
+        self.sample = Sample.objects.create(experiment=self.experiment, label="S1")
+        self.entry = Entry.objects.create(experiment=self.experiment, author=self.user,
+                                          entry_type="observation", content="800 uM")
+        self.entry.samples.add(self.sample)
+
+    def edit_url(self, entry=None):
+        return reverse("experiments:entry_update", args=[self.experiment.pk, (entry or self.entry).pk])
+
+    def post_edit(self, content, reason=""):
+        return self.client.post(self.edit_url(), {
+            "entry_type": "observation", "occurred_at": "2026-03-04T10:30",
+            "content": content, "samples": [self.sample.pk], "reason": reason,
+        })
+
+    def test_edit_saves_previous_version(self):
+        self.post_edit("8000 uM", reason="wrong dose")
+        self.entry.refresh_from_db()
+        self.assertEqual(self.entry.content, "<p>8000 uM</p>")  # stored as cleaned HTML
+        self.assertIsNotNone(self.entry.last_edited_at)
+        revision = self.entry.revisions.get()
+        self.assertEqual(revision.content, "800 uM")
+        self.assertEqual(revision.reason, "wrong dose")
+        self.assertEqual(revision.sample_labels, "S1")
+        self.assertEqual(revision.edited_by, self.user)
+
+    def test_two_edits_give_two_revisions_and_history_is_shown(self):
+        self.post_edit("v2")
+        self.post_edit("v3")
+        self.assertEqual(self.entry.revisions.count(), 2)
+        response = self.client.get(self.experiment.get_absolute_url())
+        self.assertContains(response, "Previous versions")
+        self.assertContains(response, "800 uM")
+
+    def test_entry_of_another_experiment_gives_404(self):
+        other = Experiment.objects.create(title="O", responsible=self.user, created_by=self.user)
+        url = reverse("experiments:entry_update", args=[other.pk, self.entry.pk])
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_delete_is_soft_and_hides_entry(self):
+        url = reverse("experiments:entry_delete", args=[self.experiment.pk, self.entry.pk])
+        self.client.post(url, {"reason": "duplicate"})
+        self.entry.refresh_from_db()
+        self.assertTrue(self.entry.is_deleted)
+        self.assertEqual(self.entry.deleted_by, self.user)
+        self.assertEqual(self.entry.deletion_reason, "duplicate")
+        response = self.client.get(self.experiment.get_absolute_url())
+        self.assertNotContains(response, "800 uM")
+        data = self.client.get(reverse("experiments:export", args=[self.experiment.pk, "json"])).json()
+        self.assertEqual(data["entries"], [])
+        # A deleted entry can no longer be edited.
+        self.assertEqual(self.client.get(self.edit_url()).status_code, 404)
+
+    def test_json_export_includes_revisions(self):
+        self.post_edit("corrected", reason="typo")
+        data = self.client.get(reverse("experiments:export", args=[self.experiment.pk, "json"])).json()
+        self.assertEqual(data["entries"][0]["revisions"][0]["content"], "800 uM")
+
+    def test_edit_sample_keeps_unique_label_rule(self):
+        Sample.objects.create(experiment=self.experiment, label="S2")
+        url = reverse("experiments:sample_update", args=[self.experiment.pk, self.sample.pk])
+        response = self.client.post(url, {"label": "S2"})
+        self.assertContains(response, "already has a sample with this label")
+        # Saving with its own label is allowed.
+        self.client.post(url, {"label": "S1", "condition": "new"})
+        self.sample.refresh_from_db()
+        self.assertEqual(self.sample.condition, "new")
+
+    def test_delete_sample_keeps_entries(self):
+        url = reverse("experiments:sample_delete", args=[self.experiment.pk, self.sample.pk])
+        self.client.post(url)
+        self.assertFalse(Sample.objects.filter(pk=self.sample.pk).exists())
+        self.assertTrue(Entry.objects.filter(pk=self.entry.pk).exists())
+
+
+import hashlib
+import shutil
+import tempfile
+
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
+
+from .models import Attachment
+
+TEST_MEDIA = tempfile.mkdtemp()
+PNG_1PX = bytes.fromhex(
+    "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+    "1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082"
+)
+
+
+@override_settings(MEDIA_ROOT=TEST_MEDIA, ELN_MAX_UPLOAD_MB=1)
+class AttachmentTests(TestCase):
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(TEST_MEDIA, ignore_errors=True)
+        super().tearDownClass()
+
+    def setUp(self):
+        self.user = User.objects.create_user("fay", password="pw-test-123")
+        self.client.force_login(self.user)
+        self.experiment = Experiment.objects.create(title="E", responsible=self.user, created_by=self.user)
+        self.entry = Entry.objects.create(experiment=self.experiment, author=self.user, content="imaging")
+        self.url = reverse("experiments:attachment_upload", args=[self.experiment.pk])
+
+    def upload(self, *files, **extra):
+        data = {"files": list(files), "category": "image", "description": "", **extra}
+        return self.client.post(self.url, data)
+
+    def test_upload_several_files_computes_metadata(self):
+        csv = SimpleUploadedFile("data.csv", b"a,b\n1,2\n")
+        png = SimpleUploadedFile("cell.png", PNG_1PX, content_type="image/png")
+        self.upload(csv, png, entry=self.entry.pk)
+        self.assertEqual(Attachment.objects.count(), 2)
+        a = Attachment.objects.get(original_name="data.csv")
+        self.assertEqual(a.size, 8)
+        self.assertEqual(a.sha256, hashlib.sha256(b"a,b\n1,2\n").hexdigest())
+        self.assertEqual(a.content_type, "text/csv")
+        self.assertEqual(a.uploaded_by, self.user)
+        self.assertEqual(a.entry, self.entry)
+        self.assertIn(self.experiment.identifier, a.file.name)
+
+    def test_too_large_file_is_rejected(self):
+        big = SimpleUploadedFile("big.bin", b"0" * (1024 * 1024 + 1))
+        response = self.upload(big)
+        self.assertContains(response, "Larger than 1 MB")
+        self.assertFalse(Attachment.objects.exists())
+
+    def test_download_requires_login_and_returns_file(self):
+        self.upload(SimpleUploadedFile("data.csv", b"x"))
+        a = Attachment.objects.get()
+        url = reverse("experiments:attachment_download", args=[self.experiment.pk, a.pk])
+        response = self.client.get(url)
+        self.assertEqual(b"".join(response.streaming_content), b"x")
+        self.assertIn("attachment", response["Content-Disposition"])
+        self.client.logout()
+        self.assertEqual(self.client.get(url).status_code, 302)
+
+    def test_only_safe_images_display_inline(self):
+        self.upload(SimpleUploadedFile("cell.png", PNG_1PX), SimpleUploadedFile("evil.svg", b"<svg/>"))
+        png = Attachment.objects.get(original_name="cell.png")
+        svg = Attachment.objects.get(original_name="evil.svg")
+        r1 = self.client.get(reverse("experiments:attachment_download", args=[self.experiment.pk, png.pk]) + "?inline=1")
+        r2 = self.client.get(reverse("experiments:attachment_download", args=[self.experiment.pk, svg.pk]) + "?inline=1")
+        self.assertIn("inline", r1["Content-Disposition"])
+        self.assertIn("attachment", r2["Content-Disposition"])
+
+    def test_delete_is_soft_and_hides_file(self):
+        self.upload(SimpleUploadedFile("data.csv", b"x"))
+        a = Attachment.objects.get()
+        self.client.post(reverse("experiments:attachment_delete", args=[self.experiment.pk, a.pk]))
+        a.refresh_from_db()
+        self.assertTrue(a.is_deleted)
+        url = reverse("experiments:attachment_download", args=[self.experiment.pk, a.pk])
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_files_listed_in_page_and_json_export(self):
+        self.upload(SimpleUploadedFile("data.csv", b"x"), description="raw counts")
+        response = self.client.get(self.experiment.get_absolute_url())
+        self.assertContains(response, "data.csv")
+        data = self.client.get(reverse("experiments:export", args=[self.experiment.pk, "json"])).json()
+        self.assertEqual(data["files"][0]["sha256"], hashlib.sha256(b"x").hexdigest())
+        pdf = self.client.get(reverse("experiments:export", args=[self.experiment.pk, "pdf"]))
+        self.assertTrue(pdf.content.startswith(b"%PDF"))
+
+
+    def test_edit_file_information_keeps_history(self):
+        self.upload(SimpleUploadedFile("cell.png", PNG_1PX), description="old text")
+        a = Attachment.objects.get()
+        url = reverse("experiments:attachment_update", args=[self.experiment.pk, a.pk])
+        self.client.post(url, {"category": "processed", "description": "new text", "entry": self.entry.pk})
+        a.refresh_from_db()
+        self.assertEqual((a.category, a.description, a.entry), ("processed", "new text", self.entry))
+        self.assertIsNotNone(a.last_edited_at)
+        rev = a.revisions.get()
+        self.assertEqual((rev.category, rev.description, rev.entry_label), ("image", "old text", ""))
+        # The file itself is untouched.
+        self.assertEqual(a.sha256, hashlib.sha256(PNG_1PX).hexdigest())
+        data = self.client.get(reverse("experiments:export", args=[self.experiment.pk, "json"])).json()
+        self.assertEqual(data["files"][0]["revisions"][0]["description"], "old text")
+
+    def test_edit_without_changes_creates_no_revision(self):
+        self.upload(SimpleUploadedFile("data.csv", b"x"))
+        a = Attachment.objects.get()
+        url = reverse("experiments:attachment_update", args=[self.experiment.pk, a.pk])
+        self.client.post(url, {"category": a.category, "description": a.description, "entry": ""})
+        self.assertFalse(a.revisions.exists())
+
+
+from .richtext import sanitize, to_text
+
+
+class RichTextTests(TestCase):
+    def test_sanitize_removes_dangerous_html_but_keeps_formatting(self):
+        dirty = ('<p><strong>b</strong> <span style="color: red; position: fixed">r</span>'
+                 '<script>alert(1)</script><img src=x onerror=alert(1)></p>'
+                 '<p class="ql-align-center evil">c</p>')
+        clean = sanitize(dirty)
+        self.assertIn("<strong>b</strong>", clean)
+        self.assertIn("color:red", clean)
+        self.assertIn('class="ql-align-center"', clean)
+        for bad in ("script", "onerror", "<img", "position", "evil"):
+            self.assertNotIn(bad, clean)
+
+    def test_quill_list_marker_span_is_kept(self):
+        # Quill's CSS draws numbers and bullets inside <span class="ql-ui">.
+        html = '<ol><li data-list="bullet"><span class="ql-ui" contenteditable="false"></span>x</li></ol>'
+        self.assertIn('<span class="ql-ui"></span>', sanitize(html))
+
+    def test_plain_text_is_escaped_into_paragraphs(self):
+        self.assertEqual(sanitize("a <b>\nline 2"), "<p>a &lt;b&gt;</p><p>line 2</p>")
+
+    def test_to_text_numbers_lists(self):
+        html = ('<ol><li data-list="ordered">one</li><li data-list="ordered" class="ql-indent-1">sub</li>'
+                '<li data-list="ordered">two</li><li data-list="bullet">dot</li></ol>')
+        self.assertEqual(to_text(html), "1. one\n  1. sub\n2. two\n• dot")
+
+    def test_entry_saved_through_form_is_cleaned_and_rendered(self):
+        user = User.objects.create_user("hal", password="pw-test-123")
+        self.client.force_login(user)
+        exp = Experiment.objects.create(title="E", responsible=user, created_by=user)
+        self.client.post(reverse("experiments:entry_create", args=[exp.pk]), {
+            "entry_type": "note", "occurred_at": "2026-03-04T10:30",
+            "content": '<p><strong>800 µM</strong><script>x()</script></p>',
+        })
+        entry = exp.entries.get()
+        self.assertEqual(entry.content, "<p><strong>800 µM</strong></p>")
+        response = self.client.get(exp.get_absolute_url())
+        self.assertContains(response, "<strong>800 µM</strong>", html=False)
+        data = self.client.get(reverse("experiments:export", args=[exp.pk, "json"])).json()
+        self.assertEqual(data["entries"][0]["content"], "800 µM")
+        self.assertEqual(data["entries"][0]["content_html"], "<p><strong>800 µM</strong></p>")
+
+    def test_empty_editor_is_rejected(self):
+        user = User.objects.create_user("ivy", password="pw-test-123")
+        self.client.force_login(user)
+        exp = Experiment.objects.create(title="E", responsible=user, created_by=user)
+        response = self.client.post(reverse("experiments:entry_create", args=[exp.pk]), {
+            "entry_type": "note", "occurred_at": "2026-03-04T10:30", "content": "<p><br></p>",
+        })
+        self.assertContains(response, "Please write something")
+        self.assertFalse(exp.entries.exists())

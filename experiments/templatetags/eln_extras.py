@@ -1,0 +1,47 @@
+"""Small presentation helpers used by the templates: {% load eln_extras %}."""
+
+from django import template
+from django.utils.safestring import mark_safe
+
+from experiments.richtext import sanitize, to_text
+
+register = template.Library()
+
+# Bootstrap Icons names (https://icons.getbootstrap.com/) for each entry type.
+ENTRY_ICONS = {
+    "note": "bi-sticky",
+    "protocol": "bi-list-check",
+    "observation": "bi-eye",
+    "result": "bi-graph-up",
+    "interpretation": "bi-lightbulb",
+    "deviation": "bi-exclamation-triangle",
+}
+
+STATUS_ICONS = {
+    "planned": "bi-calendar-event",
+    "in_progress": "bi-play-circle",
+    "completed": "bi-check-circle",
+    "abandoned": "bi-x-circle",
+}
+
+
+@register.filter
+def entry_icon(entry_type):
+    return ENTRY_ICONS.get(entry_type, "bi-dot")
+
+
+@register.filter
+def status_icon(status):
+    return STATUS_ICONS.get(status, "bi-circle")
+
+
+@register.filter
+def rich(value):
+    """Show formatted entry text. Cleaned again here (defence in depth), then
+    marked safe so Django does not escape the allowed tags."""
+    return mark_safe(sanitize(value))
+
+
+@register.filter
+def plain(value):
+    return to_text(value)

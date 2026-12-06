@@ -1,0 +1,11 @@
+"""Top-level URL routing: admin, login/logout, then the experiments app."""
+
+from django.contrib import admin
+from django.urls import include, path
+
+urlpatterns = [
+    path("admin/", admin.site.urls),
+    # Django's built-in login, logout and password views.
+    path("accounts/", include("django.contrib.auth.urls")),
+    path("", include("experiments.urls")),
+]

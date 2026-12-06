@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% load eln_extras %}
+{% block title %}Experiments{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-end mb-3">
+  <div>
+    <h1 class="h3 mb-0">Experiments</h1>
+    <div class="text-muted small">{{ paginator.count }} experiment{{ paginator.count|pluralize }}{% if q or current_status %} matching your filters{% endif %}</div>
+  </div>
+  <a class="btn btn-primary" href="{% url 'experiments:create' %}"><i class="bi bi-plus-lg"></i> New experiment</a>
+</div>
+
+<div class="eln-card">
+  <form class="d-flex flex-wrap gap-2 p-3 border-bottom" method="get">
+    <div class="input-group" style="max-width: 24rem">
+      <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+      <input class="form-control" name="q" value="{{ q }}" placeholder="Search title, ID or description">
+    </div>
+    <select class="form-select" name="status" style="max-width: 12rem" onchange="this.form.submit()">
+      <option value="">All statuses</option>
+      {% for value, label in statuses %}
+        <option value="{{ value }}" {% if value == current_status %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn btn-outline-secondary">Filter</button>
+    {% if q or current_status %}<a class="btn btn-link" href="{% url 'experiments:list' %}">Clear</a>{% endif %}
+  </form>
+
+  {% if experiment_list %}
+  <div class="table-responsive">
+  <table class="table eln-table">
+    <thead><tr>
+      <th>ID</th><th>Title</th><th>Status</th><th>Responsible</th><th>Start date</th>
+      <th class="text-center">Samples</th><th class="text-center">Entries</th><th>Last update</th>
+    </tr></thead>
+    <tbody>
+    {% for experiment in experiment_list %}
+      <tr>
+        <td><a class="eln-id text-decoration-none" href="{{ experiment.get_absolute_url }}">{{ experiment.identifier }}</a></td>
+        <td><a class="fw-medium text-body text-decoration-none" href="{{ experiment.get_absolute_url }}">{{ experiment.title }}</a>
+          {% if experiment.summary %}<div class="small text-muted text-truncate" style="max-width: 22rem">{{ experiment.summary }}</div>{% endif %}</td>
+        <td><span class="status-pill status-{{ experiment.status }}"><i class="bi {{ experiment.status|status_icon }}"></i>{{ experiment.get_status_display }}</span></td>
+        <td>{{ experiment.responsible }}</td>
+        <td>{{ experiment.start_date|date:"Y-m-d" }}</td>
+        <td class="text-center">{{ experiment.sample_count }}</td>
+        <td class="text-center">{{ experiment.entry_count }}</td>
+        <td class="small text-muted">{{ experiment.updated_at|timesince }} ago</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+    <div class="empty-state"><i class="bi bi-journal-plus"></i>
+      {% if q or current_status %}No experiment matches these filters.{% else %}No experiments yet. <a href="{% url 'experiments:create' %}">Create the first one</a>.{% endif %}
+    </div>
+  {% endif %}
+
+  {% if is_paginated %}
+  <nav class="p-3 border-top"><ul class="pagination pagination-sm mb-0">
+    {% if page_obj.has_previous %}<li class="page-item"><a class="page-link" href="?page={{ page_obj.previous_page_number }}&q={{ q }}&status={{ current_status }}">Previous</a></li>{% endif %}
+    <li class="page-item disabled"><span class="page-link">Page {{ page_obj.number }} of {{ paginator.num_pages }}</span></li>
+    {% if page_obj.has_next %}<li class="page-item"><a class="page-link" href="?page={{ page_obj.next_page_number }}&q={{ q }}&status={{ current_status }}">Next</a></li>{% endif %}
+  </ul></nav>
+  {% endif %}
+</div>
+{% endblock %}

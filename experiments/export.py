@@ -1,0 +1,238 @@
+"""Export one experiment as JSON (machine-readable) or PDF (human-readable).
+
+Kept separate from views.py so the same functions can later be reused by a
+command-line tool, an API, or an RO-Crate export.
+"""
+
+import io
+from xml.sax.saxutils import escape
+
+from django.utils import timezone
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import cm
+from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+from .richtext import sanitize, to_text
+
+EXPORT_FORMAT_VERSION = "1.4"  # 1.1: entry revisions; 1.2: files; 1.3: file revisions; 1.4: content_html  # increase when the JSON structure changes
+
+
+def _person(user):
+    if user is None:
+        return None
+    return {"username": user.username, "name": user.get_full_name() or None, "orcid": user.orcid or None}
+
+
+def _dt(value):
+    """Datetime -> ISO 8601 string with time-zone offset (unambiguous)."""
+    return timezone.localtime(value).isoformat() if value else None
+
+
+def experiment_to_dict(experiment, exported_by=None):
+    """Everything we know about an experiment, as plain Python data."""
+    entries = experiment.entries.active().select_related("author").prefetch_related("samples", "revisions__edited_by")
+    return {
+        "export": {
+            "format": "eln-lage-experiment",
+            "format_version": EXPORT_FORMAT_VERSION,
+            "exported_at": _dt(timezone.now()),
+            "exported_by": _person(exported_by),
+        },
+        "experiment": {
+            "identifier": experiment.identifier,
+            "title": experiment.title,
+            "summary": experiment.summary,
+            "objective": experiment.objective,
+            "hypothesis": experiment.hypothesis,
+            "status": experiment.status,
+            "start_date": experiment.start_date.isoformat() if experiment.start_date else None,
+            "end_date": experiment.end_date.isoformat() if experiment.end_date else None,
+            "location": experiment.location,
+            "responsible": _person(experiment.responsible),
+            "created_by": _person(experiment.created_by),
+            "created_at": _dt(experiment.created_at),
+            "updated_at": _dt(experiment.updated_at),
+        },
+        "samples": [
+            {
+                "label": s.label,
+                "sample_type": s.sample_type,
+                "condition": s.condition,
+                "description": s.description,
+                "created_at": _dt(s.created_at),
+            }
+            for s in experiment.samples.all()
+        ],
+        "files": [
+            {
+                "name": a.original_name,
+                "category": a.category,
+                "description": a.description,
+                "content_type": a.content_type,
+                "size_bytes": a.size,
+                "sha256": a.sha256,
+                "entry": a.entry_id if a.entry and not a.entry.is_deleted else None,
+                "uploaded_by": _person(a.uploaded_by),
+                "uploaded_at": _dt(a.uploaded_at),
+                "last_edited_at": _dt(a.last_edited_at),
+                "revisions": [
+                    {"replaced_at": _dt(r.edited_at), "replaced_by": _person(r.edited_by),
+                     "category": r.category, "description": r.description, "entry": r.entry_label}
+                    for r in a.revisions.all()
+                ],
+            }
+            for a in experiment.attachments.active().select_related("uploaded_by", "entry").prefetch_related("revisions__edited_by")
+        ],
+        "entries": [
+            {
+                "id": e.pk,  # lets "amends" point to another entry in this file
+                "entry_type": e.entry_type,
+                "occurred_at": _dt(e.occurred_at),
+                "recorded_at": _dt(e.recorded_at),
+                "author": _person(e.author),
+                "content": to_text(e.content),          # plain text, easy to reuse
+                "content_html": sanitize(e.content),    # with formatting
+                "samples": [s.label for s in e.samples.all()],
+                "amends": e.amends_id,
+                "last_edited_at": _dt(e.last_edited_at),
+                # Previous versions, newest first (provenance of every change).
+                "revisions": [
+                    {
+                        "replaced_at": _dt(r.edited_at),
+                        "replaced_by": _person(r.edited_by),
+                        "reason": r.reason,
+                        "entry_type": r.entry_type,
+                        "occurred_at": _dt(r.occurred_at),
+                        "content": to_text(r.content),
+                        "content_html": sanitize(r.content),
+                        "samples": r.sample_labels.split(", ") if r.sample_labels else [],
+                    }
+                    for r in e.revisions.all()
+                ],
+            }
+            for e in entries
+        ],
+    }
+
+
+def _para(text, style):
+    """Paragraph() reads a small HTML-like markup, so user text must be escaped."""
+    return Paragraph(escape(text or "").replace("\n", "<br/>"), style)
+
+
+def experiment_to_pdf(experiment, exported_by=None):
+    """Return the PDF report of an experiment as bytes."""
+    data = experiment_to_dict(experiment, exported_by)
+    exp = data["experiment"]
+    styles = getSampleStyleSheet()
+    body = styles["BodyText"]
+    small = ParagraphStyle("small", parent=body, fontSize=8, textColor=colors.HexColor("#6b7380"))
+    h2 = ParagraphStyle("h2", parent=styles["Heading2"], textColor=colors.HexColor("#14324a"), spaceBefore=12)
+
+    def who(person):
+        return (person["name"] or person["username"]) if person else "-"
+
+    story = [
+        Paragraph(f"{escape(exp['identifier'])}", small),
+        Paragraph(escape(exp["title"]), styles["Title"]),
+    ]
+    meta = [
+        ["Status", experiment.get_status_display()],
+        ["Responsible", who(exp["responsible"])],
+        ["Dates", f"{exp['start_date']}" + (f" to {exp['end_date']}" if exp["end_date"] else "")],
+        ["Location", exp["location"] or "-"],
+        ["Created", f"{who(exp['created_by'])}, {timezone.localtime(experiment.created_at):%Y-%m-%d %H:%M}"],
+        ["Last modified", f"{timezone.localtime(experiment.updated_at):%Y-%m-%d %H:%M}"],
+    ]
+    table = Table(meta, colWidths=[3.5 * cm, 13 * cm])
+    table.setStyle(TableStyle([
+        ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 0), (-1, -1), 9),
+        ("TEXTCOLOR", (0, 0), (0, -1), colors.HexColor("#6b7380")),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+    ]))
+    story += [table]
+
+    for heading, key in [("Description", "summary"), ("Objective / rationale", "objective"), ("Hypothesis", "hypothesis")]:
+        if exp[key]:
+            story += [Paragraph(heading, h2), _para(exp[key], body)]
+
+    story.append(Paragraph("Samples", h2))
+    if data["samples"]:
+        rows = [["Label", "Type", "Condition", "Description"]] + [
+            [_para(s["label"], body), _para(s["sample_type"], body), _para(s["condition"], body), _para(s["description"], body)]
+            for s in data["samples"]
+        ]
+        samples_table = Table(rows, colWidths=[3 * cm, 4 * cm, 4.5 * cm, 5 * cm], repeatRows=1)
+        samples_table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eef1f5")),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, 0), 9),
+            ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#d0d5dc")),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ]))
+        story.append(samples_table)
+    else:
+        story.append(Paragraph("No samples.", small))
+
+    story.append(Paragraph("Notebook entries", h2))
+    type_labels = dict(experiment.entries.model.EntryType.choices)
+    occurred = {e["id"]: e["occurred_at"][:16].replace("T", " ") for e in data["entries"]}
+    for e in data["entries"]:
+        head = (
+            f"<b>{occurred[e['id']]}</b> · <b>{escape(type_labels.get(e['entry_type'], e['entry_type']))}</b>"
+            f" · {escape(who(e['author']))}"
+        )
+        block = [Paragraph(head, body)]
+        extra = [f"recorded {e['recorded_at'][:16].replace('T', ' ')}"]
+        if e["samples"]:
+            extra.append("samples: " + ", ".join(e["samples"]))
+        if e["revisions"]:
+            n = len(e["revisions"])
+            extra.append(f"edited {n} time{'s' if n > 1 else ''}, last {e['last_edited_at'][:16].replace('T', ' ')}")
+        if e["amends"]:
+            extra.append(f"amends the entry of {occurred.get(e['amends'], '?')}")
+        block += [Paragraph(escape(" · ".join(extra)), small), _para(e["content"], body), Spacer(1, 6)]  # plain text
+        story.append(KeepTogether(block))  # never split an entry header from its text
+    if not data["entries"]:
+        story.append(Paragraph("No entries.", small))
+
+    story.append(Paragraph("Files", h2))
+    if data["files"]:
+        rows = [["File", "Category", "Size", "SHA-256"]] + [
+            [_para(f["name"], body), _para(f["category"].replace("_", " "), body),
+             _para(f"{f['size_bytes']:,} B", body), Paragraph(f"<font size=6>{f['sha256']}</font>", body)]
+            for f in data["files"]
+        ]
+        files_table = Table(rows, colWidths=[5 * cm, 3 * cm, 2.5 * cm, 6 * cm], repeatRows=1)
+        files_table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eef1f5")),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, 0), 9),
+            ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#d0d5dc")),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ]))
+        story += [files_table, Paragraph("The files themselves are not included in this PDF.", small)]
+    else:
+        story.append(Paragraph("No files.", small))
+
+    exported = f"Exported {data['export']['exported_at'][:16].replace('T', ' ')}"
+    if exported_by:
+        exported += f" by {who(data['export']['exported_by'])}"
+
+    def footer(canvas, doc):
+        canvas.saveState()
+        canvas.setFont("Helvetica", 7)
+        canvas.setFillColor(colors.HexColor("#6b7380"))
+        canvas.drawString(2 * cm, 1.2 * cm, f"{exp['identifier']} · {exported} · ELN LAGE")
+        canvas.drawRightString(A4[0] - 2 * cm, 1.2 * cm, f"Page {doc.page}")
+        canvas.restoreState()
+
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(buffer, pagesize=A4, leftMargin=2 * cm, rightMargin=2 * cm,
+                            topMargin=2 * cm, bottomMargin=2 * cm,
+                            title=f"{exp['identifier']} {exp['title']}", author=who(exp["responsible"]))
+    doc.build(story, onFirstPage=footer, onLaterPages=footer)
+    return buffer.getvalue()

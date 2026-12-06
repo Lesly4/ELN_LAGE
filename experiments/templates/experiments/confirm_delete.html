@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Delete{% endblock %}
+{% block content %}
+<nav class="small mb-2"><a href="{% url 'experiments:list' %}">Experiments</a> / <a href="{{ experiment.get_absolute_url }}">{{ experiment.identifier }}</a> / Delete</nav>
+<div class="row"><div class="col-lg-7">
+<div class="eln-card">
+  <div class="eln-card-header text-danger"><span><i class="bi bi-trash me-2"></i>Delete {{ object_label }}?</span></div>
+  <form method="post" class="p-3">
+    {% csrf_token %}
+    {% if preview %}<blockquote class="border-start ps-3 text-muted">{{ preview|linebreaksbr|truncatewords:60 }}</blockquote>{% endif %}
+    <p class="small">{{ note }}</p>
+    {% if form %}{% include "form_fields.html" %}{% endif %}
+    <button class="btn btn-danger"><i class="bi bi-trash"></i> Delete</button>
+    <a class="btn btn-outline-secondary" href="{{ experiment.get_absolute_url }}">Cancel</a>
+  </form>
+</div>
+</div></div>
+{% endblock %}

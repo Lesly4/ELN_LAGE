@@ -1,0 +1,439 @@
+# How the ELN MVP was built, step by step
+
+This guide explains what each part does and why. Points marked **[Guess]** are
+design choices I made without your confirmation: review them and change them
+if they do not fit how you or your lab work.
+
+---
+
+## Step 1. Virtual environment and Django
+
+**Concept.** A virtual environment (`.venv/`) is a private folder of Python
+packages for one project. It keeps this project's Django version separate from
+other projects and from the system Python.
+
+**Why.** Reproducibility: `requirements.txt` pins exact versions, so the same
+code installs the same way on another machine.
+
+**Commands.**
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install django
+pip freeze > requirements.txt
+```
+
+Django 6.1.4 was the latest release when this was built (Dec 2026).
+**[Guess]** I chose the newest version over the 5.2 LTS (long-term support)
+release. For a new learning project the newest is fine; if you later deploy for
+a lab that wants fewer upgrades, LTS is worth considering.
+
+**Common error.** `ModuleNotFoundError: No module named 'django'` usually means
+you forgot `source .venv/bin/activate` in this terminal.
+
+---
+
+## Step 2. Project and apps
+
+**Concept.** A Django *project* is the whole website (settings, URLs). An *app*
+is one feature module with its own models, views and templates.
+
+```bash
+django-admin startproject config .   # the "." puts manage.py in this folder
+python manage.py startapp experiments
+python manage.py startapp accounts
+```
+
+Naming the project package `config` is a common convention: it makes clear
+that the folder only holds configuration.
+
+**Which apps for the MVP?** Your brief lists 8 candidate apps. I started with
+only two:
+
+| App | Why now |
+|---|---|
+| `accounts` | A custom User model must exist before the first migration (see Step 3). |
+| `experiments` | The core: experiments, samples and the log of entries. |
+
+Postponed: Projects, Protocols, Equipment, Files, Audit. Each is a natural next
+step (see "Next steps"). Starting small means every part is understood and tested.
+
+---
+
+## Step 3. Settings (`config/settings.py`)
+
+What changed from the generated file:
+
+1. **Secrets from environment variables.** `SECRET_KEY`, `DEBUG` and
+   `ALLOWED_HOSTS` are read with `os.environ.get(...)`. Code goes on GitHub;
+   secrets must not.
+2. **SQLite now, PostgreSQL later.** If `DB_ENGINE=postgresql` is set, Django
+   connects to PostgreSQL; otherwise it uses the file `db.sqlite3`. Your models
+   do not change. To switch: install PostgreSQL, create a database and user,
+   `pip install "psycopg[binary]"`, set the `DB_*` variables, run `migrate`.
+3. **`AUTH_USER_MODEL = "accounts.User"`.** Django's documentation strongly
+   recommends a custom user model at project start, because changing it after
+   the first migration is very hard. It only adds an optional ORCID iD for now.
+4. **`TIME_ZONE = "Europe/Rome"`** **[Guess]**, for a lab in Italy. Change it to your lab's time zone.
+   Times are still *stored* in UTC (`USE_TZ = True`) and only displayed in local time.
+5. **Login settings.** Every page requires login (see Step 6).
+
+---
+
+## Step 4. The data model (`experiments/models.py`)
+
+This is the most important design step. Each Python class becomes a database table.
+
+```
+Experiment 1 ──< Sample        an experiment studies several samples
+Experiment 1 ──< Entry         and has a dated log of entries
+Entry      >──< Sample         an entry can concern some samples only
+Entry      0..1 ──< Entry      an entry can amend (correct) an earlier one
+```
+
+### Experiment
+General information (section A of your brief): `title`, `summary`,
+`objective`, `hypothesis`, `status`, `start_date`, `end_date`, `location`,
+`responsible`. Plus provenance fields filled automatically: `created_by`,
+`created_at`, `updated_at`.
+
+- `identifier` is generated in `save()` as `EXP-<year>-<number>`, e.g.
+  `EXP-2026-0001`. **[Guess]** on the format. The counter is simple and fine for
+  one lab; with many simultaneous users two experiments could try to take the
+  same number. The `unique=True` constraint then makes the second save fail
+  instead of creating a duplicate. A database sequence would fix this later.
+- `on_delete=PROTECT` on users: you cannot delete a user who owns experiments.
+  Deleting people should never silently delete scientific records.
+
+### Sample
+`label`, `sample_type`, `condition`, `description`. A `UniqueConstraint`
+makes labels unique *within* one experiment (two experiments can both have `S1`).
+Example: the 4 conditions of a treatment study (control / treated, 1 h / 7 h).
+
+### Entry: the heart of the notebook
+- `entry_type` separates **raw observation**, **measured result** and
+  **interpretation** (your brief asks for this distinction), plus protocol
+  step, deviation and note. **[Guess]** on the list of types.
+- Two timestamps: `occurred_at` (when it happened at the bench, editable) and
+  `recorded_at` (when it was typed, automatic). In a paper notebook these are
+  the same; in an ELN people often write things down later, and knowing the
+  difference matters for traceability.
+- **Corrections.** *(Updated in Step 10: entries can now be edited and
+  deleted, with history.)* A correction can still be written as a new entry
+  with `amends` pointing to the old one, so both stay visible side by side.
+  Typical case: a later note discovering that a concentration was miscalculated.
+
+**Limitation.** This is an *application rule*, not tamper-proof storage.
+Someone with database access can still change rows. Real audit trails
+(history tables, hashes, signatures) are a later phase.
+
+**What is NOT modelled yet:** structured parameters with units (e.g.
+`concentration = 800 µM`), protocols, equipment, files. For now these go in
+entry text. That is a deliberate MVP trade-off.
+
+### Migrations
+```bash
+python manage.py makemigrations   # Python models -> migration files (a recipe)
+python manage.py migrate          # apply the recipe to the database
+```
+Migration files are code: commit them to Git. Never edit the database by hand.
+
+---
+
+## Step 5. Admin (`experiments/admin.py`)
+
+The admin gives you a full data-management interface for free at `/admin/`.
+I configured list columns, filters, search, samples shown inside the
+experiment page (`SampleInline`), and `save_model()` to fill `created_by` /
+`author` with the logged-in user. Use it to inspect data; researchers should
+use the normal pages.
+
+---
+
+## Step 6. Forms, views, URLs, templates
+
+The request cycle: **URL → view → (form, model) → template → HTML**.
+
+- **`forms.py`.** `ModelForm` builds a form from a model. We list only the
+  fields the user may type; `created_by`, `author` and `identifier` are set by
+  the code, never by the user. `ExperimentForm.clean()` rejects an end date
+  before the start date. `EntryForm` only offers samples and entries of the
+  current experiment.
+- **`views.py`.** Generic class-based views: `ListView` (list + search +
+  status filter + pagination), `DetailView`, `CreateView`, `UpdateView`.
+  `LoginRequiredMixin` sends anonymous visitors to the login page.
+  `ExperimentChildCreateView` holds the shared logic for creating an entry or a
+  sample inside an experiment.
+- **`urls.py`.** `/` list, `/new/`, `/<id>/`, `/<id>/edit/`,
+  `/<id>/entries/new/`, `/<id>/samples/new/`, plus Django's login/logout under
+  `/accounts/`.
+- **Templates.** `templates/base.html` is the shared layout (Bootstrap 5 from a
+  CDN, so no build tools). Each page `{% extends %}` it. The detail page shows
+  the experiment, its samples, its entries in time order, and quick forms to
+  add a sample or an entry without leaving the page.
+
+**Security points already handled by Django:** `{% csrf_token %}` in every
+form, auto-escaping of user text in templates (protects against XSS), ORM
+queries (protect against SQL injection), logout by POST only.
+
+**Not handled yet:** project-level permissions. Any logged-in user can see and
+edit every experiment. Fine for testing alone; must change before real lab use.
+
+---
+
+## Step 7. Tests (`experiments/tests.py`)
+
+```bash
+python manage.py test
+```
+12 tests check: identifier generation and yearly reset, unique sample labels,
+amendments, sample filtering in the entry form, login required, creator
+recorded, date validation, adding entries/samples through the pages, search.
+Django creates a temporary empty database for tests, so your data is never touched.
+
+Try it yourself: change `"EXP-"` to `"XP-"` in `models.py`, run the tests, and
+read which ones fail and why. Then change it back.
+
+---
+
+## Next steps (suggested order)
+
+1. Run it, re-enter a real paper lab-book experiment, and note what
+   feels awkward. That feedback should drive the next features.
+2. `projects` app: Project model, experiments belong to a project, membership
+   decides who can see what (fixes the permission gap).
+3. Files: upload with size, format and SHA-256 checksum.
+4. Structured parameters (name, value, unit), protocols and equipment.
+5. History of changes to experiments (e.g. `django-simple-history`), JSON export,
+   then RO-Crate export.
+6. Git + GitHub, then PostgreSQL.
+
+---
+
+## Step 8. Interface redesign (static files, template structure)
+
+**Static files.** CSS, JavaScript and fonts are "static files". They live in
+`static/` and are linked in templates with `{% load static %}` and
+`{% static 'css/eln.css' %}`. `STATICFILES_DIRS` in settings tells Django
+where to find them.
+
+- `static/vendor/` holds Bootstrap 5.3.3 and Bootstrap Icons 1.11.3, copied
+  locally (with their MIT licences) instead of loaded from a CDN, so the ELN
+  also works on a lab network without internet access.
+- `static/css/eln.css` holds our own styles: one colour per entry type, status
+  pills, the timeline layout. Changing a colour there changes it everywhere.
+
+**Template pieces.**
+- `templates/field.html` renders one form field, so a template can arrange
+  fields freely in sections and columns (see `experiment_form.html`).
+- `experiments/templatetags/eln_extras.py` defines two small filters,
+  `entry_icon` and `status_icon`, that map a type or status to an icon name.
+  Custom filters keep presentation logic out of models and views.
+
+**Experiment page.** Three tabs: *Notebook* (timeline of entries grouped by
+day with `{% regroup %}`, filter chips by entry type, collapsible "New entry"
+form), *Overview* (objective, hypothesis, record information), *Samples*
+(table plus add form). The filter chips use a few lines of plain JavaScript
+at the bottom of the template: no framework needed.
+
+**Views changes.** The list annotates `entry_count` and `sample_count` with
+`Count(...)`, so counts come from one SQL query instead of one per row.
+After saving a sample you return to `#samples`; after an entry, to that entry.
+
+---
+
+## Step 9. Exporting an experiment (JSON and PDF)
+
+On the experiment page, **Export** offers a PDF report and a JSON file.
+URL: `/<id>/export/pdf/` or `/<id>/export/json/`.
+
+**Two formats, two purposes.**
+- **JSON** is for machines: other programs, scripts, archives, a future
+  RO-Crate export. It contains every field, ISO 8601 dates with time-zone
+  offset, and entry ids so that `"amends": 12` points to entry 12 in the same
+  file. An `export` block records the format version, who exported it and when.
+  If we change the structure later, we increase `format_version`.
+- **PDF** is for humans: reading, printing, attaching to a report.
+
+**Where the code is.** `experiments/export.py` holds two functions,
+`experiment_to_dict()` and `experiment_to_pdf()`. They are separate from
+the view so they can be reused later (command line, API, RO-Crate).
+`ExperimentExportView` in `views.py` only chooses the format and adds the
+header `Content-Disposition: attachment`, which tells the browser to download.
+
+**Why ReportLab for PDF.** It is pure Python wheels: `pip install` works with no
+system libraries. Alternatives like WeasyPrint render HTML/CSS more nicely but
+need system packages (Pango). **[Guess]** ReportLab is the simpler start.
+
+**Limitations.**
+- The PDF uses the built-in Helvetica font: Latin characters and µ work, but
+  rare symbols (≈, Greek letters other than µ, subscripts) may show as boxes.
+  The fix is to register a TrueType font such as DejaVu Sans.
+- The export is a snapshot. It is not signed, so it does not prove that
+  the record was not changed. Signing / hashing is a later feature.
+- JSON is not yet linked to a standard vocabulary (schema.org, RO-Crate).
+  That is the next FAIR step.
+
+New dependency, so after updating the code run:
+```bash
+pip install -r requirements.txt
+```
+
+
+---
+
+## Step 10. Editing and deleting, with history
+
+**Decision (2026-12-05):** experimentalists can edit or delete entries
+and samples freely, but the ELN keeps a history. This replaces the earlier
+"append-only" rule.
+
+**Concept: revision history.** Before an entry is changed, its current values
+are copied into a new table, `EntryRevision` (type, date, text, sample labels,
+plus who replaced it, when, and an optional reason). The entry itself then
+holds the new version. Reading all revisions of an entry gives its full story.
+
+```python
+old = Entry.objects.get(pk=self.object.pk)      # values still in the database
+EntryRevision.snapshot(old, edited_by=request.user, reason=...)
+```
+Why read from the database again? Because after `form.is_valid()`, Django has
+already copied the new values onto `form.instance`. The database row is the
+only place the old version still exists.
+
+`@transaction.atomic` makes the snapshot and the edit one unit: if saving the
+edit fails, the revision is not saved either.
+
+**Concept: soft delete.** Deleting an entry sets `is_deleted=True` (plus who,
+when, why) instead of removing the row. A custom queryset method,
+`Entry.objects.active()`, returns only non-deleted entries, and the notebook,
+counts, "amends" choices and exports use it. Administrators still see deleted
+entries in the admin (filter "is deleted"). **[Guess]** there is no "restore"
+button yet.
+
+**Samples** are edited and deleted for real, without history **[Guess]**: they
+are short labels, and entries that mentioned a deleted sample are kept. If
+sample changes need tracking too, the same revision pattern can be reused.
+
+**URLs.** `/<id>/entries/<entry_id>/edit/`, `.../delete/`, and the same for
+samples. The views only look for the child inside the experiment of the URL,
+so a wrong combination gives "404 not found".
+
+**Exports.** JSON `format_version` is now `1.1`: each entry has
+`last_edited_at` and a `revisions` list. The PDF says "edited N times".
+
+**Migration.** New fields and a new table, so on your computer run:
+```bash
+python manage.py migrate
+```
+
+**Limits.** Anyone logged in can edit anything (no permissions yet). The
+history is kept by the application; someone with direct database access could
+still change it. A real audit trail for regulated work needs more (see brief, section 8).
+
+---
+
+## Step 11. Uploading files and images
+
+The experiment page has a **Files** tab. You can upload several files at once,
+choose a category (raw data, processed data, image, protocol, analysis
+script, other), add a description, and optionally link the files to a
+notebook entry. Linked images appear as thumbnails inside that entry.
+
+**Model: `Attachment`.** Besides the file itself it stores metadata computed
+by the server at upload (in `fill_metadata()`):
+
+| Field | Why |
+|---|---|
+| `original_name` | the name the researcher knows |
+| `size` | storage planning, quick sanity check |
+| `content_type` | guessed from the extension, not trusted from the browser |
+| `sha256` | **checksum**: a fingerprint of the content. Any change to the file, even one byte, gives a different value. It lets you check later that a file is intact, which supports data integrity and FAIR reuse. |
+| `uploaded_by`, `uploaded_at` | provenance |
+
+The checksum is computed by reading the file in chunks, so a very large file
+never has to fit in memory.
+
+**Where files go.** On disk under `media/attachments/<experiment id>/`, with a
+random prefix so two files called `image.png` never overwrite each other.
+`media/` is in `.gitignore`: research data does not belong in Git. **Back up
+`media/` together with `db.sqlite3`**; one without the other is incomplete.
+
+**Security choices.**
+- Files are *not* served as public URLs. `AttachmentDownloadView` checks the
+  login, then streams the file with `FileResponse`.
+- Only PNG, JPEG, GIF and WebP are displayed inside the page. Everything else,
+  including SVG and HTML (which can contain JavaScript), is downloaded.
+- Size limit per file: `ELN_MAX_UPLOAD_MB` (default 100 MB, change with an
+  environment variable). **[Guess]** on the default.
+- No restriction on file types **[Guess]**: labs use many formats (.nd2, .czi,
+  .fcs...). An allow-list can be added if needed.
+
+**Deleting** a file is a soft delete, like entries: it disappears from the
+page and exports but stays in storage.
+
+**Exports.** JSON `format_version` 1.2 adds a `files` list (name, category,
+size, SHA-256, linked entry). The PDF lists files with their checksums. The
+files themselves are not inside the export yet; a ZIP or RO-Crate package
+containing them is a natural next step.
+
+New migration, so run `python manage.py migrate`.
+
+---
+
+## Step 12. Editing file information
+
+Each file in the Files tab has a pencil icon. You can change its **category**,
+**description** and **linked entry**. The file itself, its name, size and
+SHA-256 checksum cannot be changed: they describe the content, and the
+checksum is only useful if it stays tied to the exact bytes uploaded. To
+change the content, upload a new file and delete the old one.
+
+Same pattern as entries (Step 10): before saving, the old information is
+copied into `AttachmentRevision` (who, when). An "edited N×" badge opens
+the history. JSON export `format_version` 1.3 adds these revisions.
+Migration `0004_attachment_revisions`: run `python manage.py migrate`.
+
+**Bug fixed on the way.** Entry names in drop-down lists (e.g. "Linked entry",
+"Amends") showed the time in UTC, one hour off from Italian winter time.
+`Entry.__str__` now uses `timezone.localtime()`. Lesson: Django stores
+datetimes in UTC; convert with `localtime()` whenever you format one yourself
+in Python. Templates (`|date`) do this automatically.
+
+---
+
+## Step 13. Formatting toolbar for entries (rich text)
+
+Every entry, whatever its type, now has a toolbar: font, size, bold, italic,
+underline, text colour, alignment, numbered and bullet lists, indentation,
+quote, strikethrough, and "remove formatting".
+
+**The editor: Quill 2.0.3** (BSD licence), stored locally in
+`static/vendor/quill/` like Bootstrap. `static/js/richtext.js` finds every
+`<textarea data-richtext>` and replaces it with the editor. The textarea stays
+hidden in the form; on submit the script copies the editor's HTML into it. So
+on the Django side, `content` is still a normal form field. To add the toolbar
+to another field (e.g. the experiment objective), give its widget
+`attrs={"data-richtext": "1"}` and display it with `|rich`.
+
+**Storage.** `Entry.content` now holds HTML, e.g.
+`<p><strong>800 µM</strong></p>`. No migration was needed: it is still a
+`TextField`. Older plain-text entries keep working: they are converted to
+paragraphs when displayed or edited.
+
+**Security: cleaning HTML (very important).** Showing HTML written by users is
+the classic way to attack a web app (XSS: a `<script>` in an entry would run
+in every colleague's browser). `experiments/richtext.py` uses **nh3** to keep
+only an allow-list: the tags, Quill CSS classes and the two styles (`color`,
+`background-color`) the toolbar can produce. Everything else is removed.
+Cleaning happens twice: when the form is saved (`EntryForm.clean_content`)
+and when it is displayed (`|rich` filter). The tests feed it `<script>` and
+`onerror=` and check they disappear.
+
+**Plain text is still available.** `to_text()` turns the HTML back into
+readable text with list numbers. It is used for the PDF (formatting such as
+colours is not reproduced there **[Guess]**, only the text and list structure),
+for delete previews, and for JSON. JSON `format_version` 1.4: `content` is
+plain text, `content_html` keeps the formatting (also in revisions).
+
+New dependency: `pip install -r requirements.txt`.

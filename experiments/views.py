@@ -1,0 +1,405 @@
+"""Views of the experiments app.
+
+We use Django's generic class-based views (CBVs): ListView, DetailView,
+CreateView, UpdateView. They implement the usual "show a list / show one
+object / display and process a form" logic; we only customise what differs.
+LoginRequiredMixin redirects anonymous visitors to the login page.
+"""
+
+from django.contrib.auth.mixins import LoginRequiredMixin
+from django.db.models import Count, Prefetch, Q
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
+from django.contrib import messages
+from django.db import transaction
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.views import View
+from django.views.generic import CreateView, DetailView, FormView, ListView, UpdateView
+
+from .export import experiment_to_dict, experiment_to_pdf
+from .forms import AttachmentEditForm, AttachmentUploadForm, DeleteForm, EntryEditForm, EntryForm, ExperimentForm, SampleForm
+from .models import Attachment, AttachmentRevision, Entry, EntryRevision, Experiment, Sample
+from .richtext import to_text
+
+
+class ExperimentListView(LoginRequiredMixin, ListView):
+    model = Experiment
+    paginate_by = 20
+
+    def get_queryset(self):
+        qs = (
+            super()
+            .get_queryset()
+            .select_related("responsible")
+            .order_by("-start_date", "-created_at")
+            # Count related rows in the same SQL query (shown in the table).
+            .annotate(
+                entry_count=Count("entries", distinct=True),
+                sample_count=Count("samples", distinct=True),
+            )
+        )
+        query = self.request.GET.get("q", "").strip()
+        status = self.request.GET.get("status", "")
+        if query:
+            qs = qs.filter(
+                Q(title__icontains=query)
+                | Q(identifier__icontains=query)
+                | Q(summary__icontains=query)
+            )
+        if status:
+            qs = qs.filter(status=status)
+        return qs
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["statuses"] = Experiment.Status.choices
+        context["q"] = self.request.GET.get("q", "")
+        context["current_status"] = self.request.GET.get("status", "")
+        return context
+
+
+class ExperimentDetailView(LoginRequiredMixin, DetailView):
+    model = Experiment
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        experiment = self.object
+        context["entries"] = (
+            experiment.entries.active()
+            .select_related("author", "amends")
+            .prefetch_related(
+                "samples", "amendments", "revisions__edited_by",
+                Prefetch("attachments", queryset=Attachment.objects.active()),
+            )
+        )
+        context["samples"] = experiment.samples.annotate(
+            entry_count=Count("entries", filter=Q(entries__is_deleted=False))
+        )
+        # (value, label, count) for each entry type present, for the filter chips.
+        rows = experiment.entries.active().order_by().values("entry_type").annotate(n=Count("id"))
+        counts = {row["entry_type"]: row["n"] for row in rows}
+        context["type_counts"] = [
+            (value, label, counts[value]) for value, label in Entry.EntryType.choices if value in counts
+        ]
+        # Empty forms shown at the bottom of the page for quick logging.
+        context["entry_form"] = EntryForm(experiment=experiment)
+        context["sample_form"] = SampleForm(experiment=experiment)
+        attachments = experiment.attachments.active().select_related("uploaded_by", "entry").prefetch_related("revisions__edited_by")
+        context["attachments"] = attachments
+        context["images"] = [a for a in attachments if a.is_previewable_image]
+        context["upload_form"] = AttachmentUploadForm(experiment=experiment)
+        return context
+
+
+class ExperimentCreateView(LoginRequiredMixin, CreateView):
+    model = Experiment
+    form_class = ExperimentForm
+
+    def get_initial(self):
+        # Sensible default: the person creating it is responsible for it.
+        return {"responsible": self.request.user}
+
+    def form_valid(self, form):
+        form.instance.created_by = self.request.user
+        return super().form_valid(form)
+
+
+class ExperimentUpdateView(LoginRequiredMixin, UpdateView):
+    model = Experiment
+    form_class = ExperimentForm
+
+
+class ExperimentChildCreateView(LoginRequiredMixin, CreateView):
+    """Shared logic for objects created inside an experiment (entry, sample)."""
+
+    def dispatch(self, request, *args, **kwargs):
+        self.experiment = get_object_or_404(Experiment, pk=kwargs["pk"])
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["experiment"] = self.experiment
+        return kwargs
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["experiment"] = self.experiment
+        return context
+
+    def get_success_url(self):
+        return self.experiment.get_absolute_url()
+
+
+class EntryCreateView(ExperimentChildCreateView):
+    form_class = EntryForm
+    template_name = "experiments/entry_form.html"
+
+    def form_valid(self, form):
+        form.instance.experiment = self.experiment
+        form.instance.author = self.request.user
+        return super().form_valid(form)
+
+    def get_success_url(self):
+        return f"{self.experiment.get_absolute_url()}#entry-{self.object.pk}"
+
+
+class SampleCreateView(ExperimentChildCreateView):
+    form_class = SampleForm
+    template_name = "experiments/sample_form.html"
+
+    def get_success_url(self):
+        return f"{self.experiment.get_absolute_url()}#samples"  # reopen the Samples tab
+
+    def form_valid(self, form):
+        form.instance.experiment = self.experiment
+        return super().form_valid(form)
+
+
+class ExperimentExportView(LoginRequiredMixin, View):
+    """Download one experiment as JSON or PDF: /<pk>/export/json/ or /pdf/."""
+
+    def get(self, request, pk, fmt):
+        if fmt not in ("json", "pdf"):
+            raise Http404("Unknown export format")
+        experiment = get_object_or_404(Experiment, pk=pk)
+        filename = f"{experiment.identifier}"
+        if fmt == "json":
+            data = experiment_to_dict(experiment, exported_by=request.user)
+            response = JsonResponse(data, json_dumps_params={"indent": 2, "ensure_ascii": False})
+            filename += ".json"
+        else:
+            response = HttpResponse(experiment_to_pdf(experiment, exported_by=request.user),
+                                    content_type="application/pdf")
+            filename += ".pdf"
+        # "attachment" makes the browser download the file instead of showing it.
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        return response
+
+
+# ---------------------------------------------------------------------------
+# Editing and deleting entries and samples
+# ---------------------------------------------------------------------------
+
+
+class ExperimentChildMixin(LoginRequiredMixin):
+    """For objects that belong to an experiment: /<pk>/<thing>/<child_pk>/..."""
+
+    def get_queryset(self):
+        # Restricting to this experiment means a wrong URL gives 404, not someone else's data.
+        return self.model.objects.filter(experiment_id=self.kwargs["pk"])
+
+    def get_object(self, queryset=None):
+        return get_object_or_404(self.get_queryset(), pk=self.kwargs["child_pk"])
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["experiment"] = self.object.experiment
+        return kwargs
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["experiment"] = self.object.experiment
+        return context
+
+
+class EntryUpdateView(ExperimentChildMixin, UpdateView):
+    model = Entry
+    form_class = EntryEditForm
+    template_name = "experiments/entry_form.html"
+
+    def get_queryset(self):
+        return super().get_queryset().active()
+
+    @transaction.atomic  # the revision and the edit are saved together, or not at all
+    def form_valid(self, form):
+        if not form.has_changed() or form.changed_data == ["reason"]:
+            messages.info(self.request, "No changes to save.")
+            return redirect(self.get_success_url())
+        old = Entry.objects.get(pk=self.object.pk)  # values still in the database
+        EntryRevision.snapshot(old, edited_by=self.request.user, reason=form.cleaned_data["reason"])
+        form.instance.last_edited_at = timezone.now()
+        messages.success(self.request, "Entry updated. The previous version is kept in its history.")
+        return super().form_valid(form)
+
+    def get_success_url(self):
+        return f"{self.object.experiment.get_absolute_url()}#entry-{self.object.pk}"
+
+
+class EntryDeleteView(LoginRequiredMixin, View):
+    """Soft delete: the entry is hidden but stays in the database."""
+
+    template_name = "experiments/confirm_delete.html"
+
+    def dispatch(self, request, *args, **kwargs):
+        self.entry = get_object_or_404(Entry.objects.active(), experiment_id=kwargs["pk"], pk=kwargs["child_pk"])
+        return super().dispatch(request, *args, **kwargs)
+
+    def get(self, request, *args, **kwargs):
+        return render(request, self.template_name, self._context(DeleteForm()))
+
+    def post(self, request, *args, **kwargs):
+        form = DeleteForm(request.POST)
+        if not form.is_valid():
+            return render(request, self.template_name, self._context(form))
+        entry = self.entry
+        entry.is_deleted = True
+        entry.deleted_at = timezone.now()
+        entry.deleted_by = request.user
+        entry.deletion_reason = form.cleaned_data["reason"]
+        entry.save(update_fields=["is_deleted", "deleted_at", "deleted_by", "deletion_reason"])
+        messages.success(request, "Entry deleted. An administrator can still see it in the admin.")
+        return redirect(entry.experiment.get_absolute_url())
+
+    def _context(self, form):
+        return {
+            "form": form,
+            "experiment": self.entry.experiment,
+            "object_label": f"{self.entry.get_entry_type_display()} of {timezone.localtime(self.entry.occurred_at):%Y-%m-%d %H:%M}",
+            "preview": to_text(self.entry.content),
+            "note": "The entry will disappear from the notebook and exports, but it is kept in the database "
+                    "with who deleted it, when and why.",
+        }
+
+
+class SampleUpdateView(ExperimentChildMixin, UpdateView):
+    model = Sample
+    form_class = SampleForm
+    template_name = "experiments/sample_form.html"
+
+    def get_success_url(self):
+        messages.success(self.request, "Sample updated.")
+        return f"{self.object.experiment.get_absolute_url()}#samples"
+
+
+class SampleDeleteView(LoginRequiredMixin, View):
+    """Samples are deleted for real; entries that mentioned them are kept."""
+
+    template_name = "experiments/confirm_delete.html"
+
+    def dispatch(self, request, *args, **kwargs):
+        self.sample = get_object_or_404(Sample, experiment_id=kwargs["pk"], pk=kwargs["child_pk"])
+        return super().dispatch(request, *args, **kwargs)
+
+    def get(self, request, *args, **kwargs):
+        n = self.sample.entries.active().count()
+        note = "This cannot be undone."
+        if n:
+            note = f"{n} entr{'y mentions' if n == 1 else 'ies mention'} this sample. The entries are kept, but the link to the sample is removed. " + note
+        return render(request, self.template_name, {
+            "experiment": self.sample.experiment,
+            "object_label": f"sample {self.sample.label}",
+            "preview": self.sample.condition,
+            "note": note,
+        })
+
+    def post(self, request, *args, **kwargs):
+        experiment = self.sample.experiment
+        label = self.sample.label
+        self.sample.delete()
+        messages.success(request, f"Sample {label} deleted.")
+        return redirect(f"{experiment.get_absolute_url()}#samples")
+
+
+# ---------------------------------------------------------------------------
+# Files (attachments)
+# ---------------------------------------------------------------------------
+
+
+class AttachmentUploadView(LoginRequiredMixin, FormView):
+    form_class = AttachmentUploadForm
+    template_name = "experiments/attachment_form.html"
+
+    def dispatch(self, request, *args, **kwargs):
+        self.experiment = get_object_or_404(Experiment, pk=kwargs["pk"])
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["experiment"] = self.experiment
+        return kwargs
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["experiment"] = self.experiment
+        return context
+
+    @transaction.atomic
+    def form_valid(self, form):
+        for uploaded in form.cleaned_data["files"]:
+            attachment = Attachment(
+                experiment=self.experiment,
+                entry=form.cleaned_data["entry"],
+                category=form.cleaned_data["category"],
+                description=form.cleaned_data["description"],
+                uploaded_by=self.request.user,
+            )
+            attachment.fill_metadata(uploaded)
+            attachment.file.save(uploaded.name, uploaded, save=False)  # writes to disk
+            attachment.save()
+        n = len(form.cleaned_data["files"])
+        messages.success(self.request, f"{n} file{'s' if n > 1 else ''} uploaded.")
+        return redirect(f"{self.experiment.get_absolute_url()}#files")
+
+
+class AttachmentDownloadView(LoginRequiredMixin, View):
+    """Send a file only to logged-in users. ?inline=1 displays safe images in the page."""
+
+    def get(self, request, pk, child_pk):
+        attachment = get_object_or_404(Attachment.objects.active(), experiment_id=pk, pk=child_pk)
+        try:
+            handle = attachment.file.open("rb")
+        except FileNotFoundError:
+            raise Http404("The file is missing from storage.")
+        inline = request.GET.get("inline") == "1" and attachment.is_previewable_image
+        return FileResponse(
+            handle,
+            as_attachment=not inline,
+            filename=attachment.original_name,
+            content_type=attachment.content_type,
+        )
+
+
+class AttachmentDeleteView(LoginRequiredMixin, View):
+    template_name = "experiments/confirm_delete.html"
+
+    def dispatch(self, request, *args, **kwargs):
+        self.attachment = get_object_or_404(Attachment.objects.active(), experiment_id=kwargs["pk"], pk=kwargs["child_pk"])
+        return super().dispatch(request, *args, **kwargs)
+
+    def get(self, request, *args, **kwargs):
+        return render(request, self.template_name, {
+            "experiment": self.attachment.experiment,
+            "object_label": f"file {self.attachment.original_name}",
+            "preview": self.attachment.description,
+            "note": "The file will disappear from the experiment and exports, but it stays in storage "
+                    "with who deleted it and when.",
+        })
+
+    def post(self, request, *args, **kwargs):
+        a = self.attachment
+        a.is_deleted, a.deleted_at, a.deleted_by = True, timezone.now(), request.user
+        a.save(update_fields=["is_deleted", "deleted_at", "deleted_by"])
+        messages.success(request, f"File {a.original_name} deleted.")
+        return redirect(f"{a.experiment.get_absolute_url()}#files")
+
+
+class AttachmentUpdateView(ExperimentChildMixin, UpdateView):
+    model = Attachment
+    form_class = AttachmentEditForm
+    template_name = "experiments/attachment_edit.html"
+
+    def get_queryset(self):
+        return super().get_queryset().active()
+
+    @transaction.atomic
+    def form_valid(self, form):
+        if not form.has_changed():
+            messages.info(self.request, "No changes to save.")
+            return redirect(self.get_success_url())
+        AttachmentRevision.snapshot(Attachment.objects.get(pk=self.object.pk), edited_by=self.request.user)
+        form.instance.last_edited_at = timezone.now()
+        messages.success(self.request, f"Information about {self.object.original_name} updated.")
+        return super().form_valid(form)
+
+    def get_success_url(self):
+        return f"{self.object.experiment.get_absolute_url()}#files"
