@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% load eln_extras %}
+{% block title %}{{ project.identifier }} {{ project.title }}{% endblock %}
+{% block breadcrumbs %}<a href="{% url 'projects:list' %}">Projects</a><i class="bi bi-chevron-right mx-2"></i><span>{{ project.identifier }}</span>{% endblock %}
+
+{% block content %}
+<header class="page-header">
+  <div class="page-header-main">
+    <div class="d-flex align-items-center gap-2 mb-1">
+      <i class="bi bi-folder2-open text-primary"></i>
+      <span class="eln-id">{{ project.identifier }}</span>
+      <a class="id-edit" href="{% url 'projects:update' project.pk %}?focus=identifier" title="Change the identifier"><i class="bi bi-pencil"></i></a>
+      <span class="status-pill status-{{ project.status }}"><i class="bi {{ project.status|status_icon }}"></i>{{ project.get_status_display }}</span>
+    </div>
+    <h1>{{ project.title }}</h1>
+    {% if project.description %}<p class="page-subtitle">{{ project.description|linebreaksbr }}</p>{% endif %}
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-primary" href="{% url 'experiments:create' %}?project={{ project.pk }}"><i class="bi bi-plus-lg"></i> New experiment</a>
+    <div class="btn-group">
+      <a class="btn btn-outline-secondary" href="{% url 'projects:update' project.pk %}" title="Edit project"><i class="bi bi-pencil"></i></a>
+      <a class="btn btn-outline-danger" href="{% url 'projects:delete' project.pk %}" title="Delete project"><i class="bi bi-trash3"></i></a>
+    </div>
+  </div>
+</header>
+
+<div class="row g-4">
+  <div class="col-xl-9">
+    <div class="row g-3 mb-3">
+      <div class="col-6 col-lg">
+        <a class="stat-card {% if not current_status %}active{% endif %}" href="?">
+          <span class="stat-label"><i class="bi bi-grid"></i> All</span><span class="stat-value">{{ experiment_total }}</span></a>
+      </div>
+      {% for value, label, count in status_cards %}
+      <div class="col-6 col-lg">
+        <a class="stat-card stat-{{ value }} {% if current_status == value %}active{% endif %}" href="?status={{ value }}">
+          <span class="stat-label"><i class="bi {{ value|status_icon }}"></i> {{ label }}</span><span class="stat-value">{{ count }}</span></a>
+      </div>
+      {% endfor %}
+    </div>
+
+    <div class="eln-card">
+      <form class="panel-toolbar border-bottom" method="get">
+        <div class="input-group" style="max-width: 24rem">
+          <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+          <input class="form-control" name="q" value="{{ q }}" placeholder="Search experiments in this project">
+          {% if current_status %}<input type="hidden" name="status" value="{{ current_status }}">{% endif %}
+          <button class="btn btn-outline-secondary">Search</button>
+        </div>
+        <span class="small text-muted">{{ experiments|length }} experiment{{ experiments|length|pluralize }}{% if q or current_status %} · <a href="?">clear filters</a>{% endif %}</span>
+      </form>
+      {% if experiments %}
+      <div class="table-responsive">
+      <table class="table eln-table align-middle">
+        <thead><tr>
+          <th style="width: 10rem">ID</th><th style="min-width: 14rem">Title</th><th style="width: 9rem">Status</th><th>Responsible</th>
+          <th style="width: 7rem">Start</th><th class="text-center" style="width: 5rem">Entries</th>
+          <th class="text-center" style="width: 5rem">Samples</th><th style="width: 7rem">Updated</th>
+        </tr></thead>
+        <tbody>
+        {% for experiment in experiments %}
+          <tr class="row-link" onclick="window.location='{{ experiment.get_absolute_url }}'">
+            <td><a class="eln-id text-decoration-none" href="{{ experiment.get_absolute_url }}">{{ experiment.identifier }}</a></td>
+            <td><div class="fw-medium">{{ experiment.title }}</div>
+              {% if experiment.summary %}<div class="small text-muted text-truncate" style="max-width: 22rem">{{ experiment.summary }}</div>{% endif %}</td>
+            <td><span class="status-pill status-{{ experiment.status }} text-nowrap"><i class="bi {{ experiment.status|status_icon }}"></i>{{ experiment.get_status_display }}</span></td>
+            <td>{{ experiment.responsible }}</td>
+            <td class="small text-nowrap">{{ experiment.start_date|date:"Y-m-d" }}</td>
+            <td class="text-center">{{ experiment.entry_count }}</td>
+            <td class="text-center">{{ experiment.sample_count }}</td>
+            <td class="small text-muted text-nowrap">{{ experiment.updated_at|date:"Y-m-d" }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% else %}
+      <div class="empty-state"><i class="bi bi-journal-plus"></i>
+        {% if q or current_status %}<p>No experiment matches these filters.</p>
+        {% else %}<p>This project has no experiments yet.</p>
+        <a class="btn btn-primary btn-sm" href="{% url 'experiments:create' %}?project={{ project.pk }}">Create the first experiment</a>{% endif %}
+      </div>
+      {% endif %}
+    </div>
+    {% if trashed_count %}<p class="small text-muted mt-2"><i class="bi bi-trash3"></i> {{ trashed_count }} experiment{{ trashed_count|pluralize }} of this project {{ trashed_count|pluralize:"is,are" }} in the <a href="{% url 'experiments:trash' %}">trash</a>.</p>{% endif %}
+  </div>
+
+  <div class="col-xl-3">
+    <div class="eln-card mb-3">
+      <div class="eln-card-header">Details</div>
+      <dl class="kv p-3 mb-0">
+        <dt>Responsible</dt><dd><i class="bi bi-person me-1"></i>{{ project.responsible }}</dd>
+        <dt>Dates</dt><dd><i class="bi bi-calendar3 me-1"></i>{{ project.start_date|date:"Y-m-d" }}{% if project.end_date %} → {{ project.end_date|date:"Y-m-d" }}{% endif %}</dd>
+        {% if project.funding %}<dt>Funding</dt><dd><i class="bi bi-cash-coin me-1"></i>{{ project.funding }}</dd>{% endif %}
+        <dt>Created</dt><dd>{{ project.created_at|date:"Y-m-d H:i" }} · {{ project.created_by }}</dd>
+        <dt>Last modified</dt><dd class="mb-0">{{ project.updated_at|date:"Y-m-d H:i" }}</dd>
+      </dl>
+    </div>
+    {% if project.aims %}
+    <div class="eln-card">
+      <div class="eln-card-header">Aims</div>
+      <div class="p-3 small">{{ project.aims|linebreaksbr }}</div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

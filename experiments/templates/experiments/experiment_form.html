@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% block title %}{% if object %}Edit {{ object.identifier }}{% else %}New experiment{% endif %}{% endblock %}
-{% block breadcrumbs %}<a href="{% url 'experiments:list' %}">Experiments</a>
-  {% if object %}<i class="bi bi-chevron-right mx-2"></i><a href="{{ object.get_absolute_url }}">{{ object.identifier }}</a>{% endif %}<i class="bi bi-chevron-right mx-2"></i>{% if object %}Edit{% else %}New{% endif %}{% endblock %}
+{% block breadcrumbs %}<a href="{% url 'projects:list' %}">Projects</a>
+  {% if object %}<i class="bi bi-chevron-right mx-2"></i><a href="{{ object.project.get_absolute_url }}">{{ object.project.identifier }}</a><i class="bi bi-chevron-right mx-2"></i><a href="{{ object.get_absolute_url }}">{{ object.identifier }}</a>{% elif project %}<i class="bi bi-chevron-right mx-2"></i><a href="{{ project.get_absolute_url }}">{{ project.identifier }}</a>{% endif %}<i class="bi bi-chevron-right mx-2"></i>{% if object %}Edit{% else %}New{% endif %}{% endblock %}
 
 {% block content %}
-<h1 class="h3 mb-3">{% if object %}Edit {{ object.identifier }}{% else %}New experiment{% endif %}</h1>
+<h1 class="h3 mb-3">{% if object %}Edit {{ object.identifier }}{% else %}New experiment{% if project %} <span class="text-muted fs-5">in {{ project.identifier }} · {{ project.title }}</span>{% endif %}{% endif %}</h1>
 
 <form method="post">
   {% csrf_token %}
@@ -14,6 +14,7 @@
       <div class="eln-card mb-4">
         <div class="eln-card-header"><span><i class="bi bi-info-circle me-2"></i>General information</span></div>
         <div class="p-3">
+          {% include "field.html" with field=form.project %}
           {% include "field.html" with field=form.identifier %}
           {% include "field.html" with field=form.title %}
           {% include "field.html" with field=form.summary %}
@@ -44,7 +45,7 @@
   </div>
   <div class="mt-4 d-flex gap-2">
     <button class="btn btn-primary"><i class="bi bi-check-lg"></i> Save</button>
-    <a class="btn btn-outline-secondary" href="{% if object %}{{ object.get_absolute_url }}{% else %}{% url 'experiments:list' %}{% endif %}">Cancel</a>
+    <a class="btn btn-outline-secondary" href="{% if object %}{{ object.get_absolute_url }}{% elif project %}{{ project.get_absolute_url }}{% else %}{% url 'projects:list' %}{% endif %}">Cancel</a>
   </div>
 </form>
 {% endblock %}

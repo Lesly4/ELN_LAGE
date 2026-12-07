@@ -7,6 +7,7 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     # Django's built-in login, logout and password views.
     path("accounts/", include("django.contrib.auth.urls")),
+    path("", include("projects.urls")),  # /projects/...
     path("", include("equipment.urls")),  # /equipment/... and /<pk>/equipment/...
     path("", include("experiments.urls")),
 ]

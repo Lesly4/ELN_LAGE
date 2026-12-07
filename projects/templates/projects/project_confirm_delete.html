@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Delete {{ project.identifier }}{% endblock %}
+{% block breadcrumbs %}<a href="{% url 'projects:list' %}">Projects</a><i class="bi bi-chevron-right mx-2"></i><a href="{{ project.get_absolute_url }}">{{ project.identifier }}</a><i class="bi bi-chevron-right mx-2"></i>Delete{% endblock %}
+
+{% block content %}
+<div class="row"><div class="col-lg-7">
+<div class="eln-card"><div class="p-3">
+  {% if experiment_count %}
+    <h2 class="h5"><i class="bi bi-shield-lock me-2"></i>{{ project.identifier }} cannot be deleted</h2>
+    <p>It still holds {{ experiment_count }} experiment{{ experiment_count|pluralize }} (experiments in the trash included). Deleting a project never deletes experiments.</p>
+    <p class="small">Move the experiments to another project (edit each experiment), or set the project status to <b>Archived</b> to hide it from the list.</p>
+    <a class="btn btn-primary" href="{% url 'projects:update' project.pk %}"><i class="bi bi-pencil"></i> Edit or archive</a>
+    <a class="btn btn-outline-secondary" href="{{ project.get_absolute_url }}">Back</a>
+  {% else %}
+    <form method="post">{% csrf_token %}
+      <h2 class="h5 text-danger"><i class="bi bi-trash3 me-2"></i>Delete project {{ project.identifier }}?</h2>
+      <p class="small">It holds no experiments. This cannot be undone.</p>
+      <button class="btn btn-danger"><i class="bi bi-trash3"></i> Delete</button>
+      <a class="btn btn-outline-secondary" href="{{ project.get_absolute_url }}">Cancel</a>
+    </form>
+  {% endif %}
+</div></div>
+</div></div>
+{% endblock %}

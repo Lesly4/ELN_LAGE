@@ -19,6 +19,8 @@ from django.views import View
 from PIL import Image as PILImage
 from django.views.generic import CreateView, DetailView, FormView, ListView, UpdateView
 
+from projects.models import Project
+
 from .export import experiment_to_dict, experiment_to_pdf
 from .forms import AttachmentEditForm, AttachmentUploadForm, DeleteForm, EntryEditForm, EntryForm, ExperimentForm, SampleForm
 from .models import Attachment, AttachmentRevision, Entry, EntryRevision, Experiment, Sample
@@ -33,7 +35,7 @@ class ExperimentListView(LoginRequiredMixin, ListView):
         qs = (
             super()
             .get_queryset()
-            .select_related("responsible")
+            .select_related("responsible", "project")
             .order_by("-start_date", "-created_at")
             # Count related rows in the same SQL query (shown in the table).
             .annotate(
@@ -51,6 +53,8 @@ class ExperimentListView(LoginRequiredMixin, ListView):
             )
         if status:
             qs = qs.filter(status=status)
+        if self.request.GET.get("project", "").isdigit():
+            qs = qs.filter(project_id=self.request.GET["project"])
         return qs
 
     def get_context_data(self, **kwargs):
@@ -106,8 +110,22 @@ class ExperimentCreateView(LoginRequiredMixin, CreateView):
     form_class = ExperimentForm
 
     def get_initial(self):
-        # Sensible default: the person creating it is responsible for it.
-        return {"responsible": self.request.user}
+        # Sensible defaults: the person creating it is responsible for it, and
+        # "New experiment" on a project page (?project=<pk>) pre-selects that project.
+        initial = {"responsible": self.request.user}
+        project = self.chosen_project()
+        if project:
+            initial["project"] = project
+        return initial
+
+    def chosen_project(self):
+        pk = self.request.GET.get("project", "")
+        return Project.objects.filter(pk=pk).first() if pk.isdigit() else None
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["project"] = self.chosen_project()
+        return context
 
     def form_valid(self, form):
         form.instance.created_by = self.request.user

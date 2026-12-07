@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% load eln_extras %}
+{% block title %}Projects{% endblock %}
+{% block breadcrumbs %}<span>Projects</span>{% endblock %}
+
+{% block content %}
+<header class="page-header">
+  <div class="page-header-main">
+    <h1>Projects</h1>
+    <p class="page-subtitle">Each project groups its experiments, like a folder.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-primary" href="{% url 'projects:create' %}"><i class="bi bi-folder-plus"></i> New project</a>
+  </div>
+</header>
+
+<form class="d-flex flex-wrap gap-2 align-items-center mb-3" method="get">
+  <div class="input-group" style="max-width: 24rem">
+    <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+    <input class="form-control" name="q" value="{{ q }}" placeholder="Search title, ID or description">
+  </div>
+  <select class="form-select" name="status" style="max-width: 12rem" onchange="this.form.submit()">
+    <option value="">All statuses</option>
+    {% for value, label in statuses %}<option value="{{ value }}" {% if current_status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  <button class="btn btn-outline-secondary">Search</button>
+  {% if archived_count and not current_status %}
+    <a class="small ms-2" href="?{% if show_archived %}{% else %}archived=1{% endif %}">{% if show_archived %}Hide{% else %}Show{% endif %} archived ({{ archived_count }})</a>
+  {% endif %}
+</form>
+
+{% if project_list %}
+<div class="project-grid">
+  {% for project in project_list %}
+  <a class="project-card" href="{{ project.get_absolute_url }}">
+    <div class="d-flex align-items-center gap-2">
+      <i class="bi bi-folder2-open text-primary"></i>
+      <span class="eln-id">{{ project.identifier }}</span>
+      <span class="status-pill status-{{ project.status }} ms-auto"><i class="bi {{ project.status|status_icon }}"></i>{{ project.get_status_display }}</span>
+    </div>
+    <div class="project-title">{{ project.title }}</div>
+    {% if project.description %}<div class="project-desc">{{ project.description }}</div>{% endif %}
+    <div class="project-meta">
+      <span><i class="bi bi-journal-text"></i> {{ project.experiment_count }} experiment{{ project.experiment_count|pluralize }}</span>
+      <span><i class="bi bi-person"></i> {{ project.responsible }}</span>
+      {% if project.last_activity %}<span title="Last change in an experiment"><i class="bi bi-clock-history"></i> {{ project.last_activity|date:"Y-m-d" }}</span>{% endif %}
+    </div>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<div class="eln-card"><div class="empty-state"><i class="bi bi-folder-plus"></i>
+  {% if q or current_status %}<p>No project matches these filters.</p>
+  {% else %}<p>No projects yet. Create a project first, then add its experiments.</p>
+  <a class="btn btn-primary btn-sm" href="{% url 'projects:create' %}">Create the first project</a>{% endif %}
+</div></div>
+{% endif %}
+{% endblock %}

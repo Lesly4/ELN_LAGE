@@ -3,13 +3,14 @@
 {% block title %}{{ experiment.identifier }} {{ experiment.title }}{% endblock %}
 
 {% block breadcrumbs %}
-  <a href="{% url 'experiments:list' %}">Experiments</a><i class="bi bi-chevron-right mx-2"></i><span>{{ experiment.identifier }}</span>
+  <a href="{% url 'projects:list' %}">Projects</a><i class="bi bi-chevron-right mx-2"></i><a href="{{ experiment.project.get_absolute_url }}">{{ experiment.project.identifier }}</a><i class="bi bi-chevron-right mx-2"></i><span>{{ experiment.identifier }}</span>
 {% endblock %}
 
 {% block content %}
 {# ================= Page header: identity and main actions ================= #}
 <header class="page-header">
   <div class="page-header-main">
+    <a class="project-link" href="{{ experiment.project.get_absolute_url }}" title="Project"><i class="bi bi-folder2-open me-1"></i>{{ experiment.project.identifier }} · {{ experiment.project.title }}</a>
     <div class="d-flex align-items-center gap-2 mb-1">
       <span class="eln-id">{{ experiment.identifier }}</span>
       <a class="id-edit" href="{% url 'experiments:update' experiment.pk %}?focus=identifier" title="Change the identifier"><i class="bi bi-pencil"></i></a>
@@ -126,6 +127,7 @@
       <div class="eln-card">
         <div class="eln-card-header">Details</div>
         <dl class="kv p-3 mb-0">
+          <dt>Project</dt><dd><a href="{{ experiment.project.get_absolute_url }}"><i class="bi bi-folder2-open me-1"></i>{{ experiment.project.identifier }}</a> {{ experiment.project.title }}</dd>
           <dt>Responsible</dt><dd><i class="bi bi-person me-1"></i>{{ experiment.responsible }}</dd>
           <dt>Dates</dt><dd><i class="bi bi-calendar3 me-1"></i>{{ experiment.start_date|date:"Y-m-d" }}{% if experiment.end_date %} → {{ experiment.end_date|date:"Y-m-d" }}{% endif %}</dd>
           {% if experiment.location %}<dt>Location</dt><dd><i class="bi bi-geo-alt me-1"></i>{{ experiment.location }}</dd>{% endif %}

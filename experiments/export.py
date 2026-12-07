@@ -19,7 +19,7 @@ from reportlab.platypus import Image, KeepTogether, Paragraph, SimpleDocTemplate
 
 from .richtext import sanitize, to_text
 
-EXPORT_FORMAT_VERSION = "1.5"  # 1.1: entry revisions; 1.2: files; 1.3: file revisions; 1.4: content_html; 1.5: equipment  # increase when the JSON structure changes
+EXPORT_FORMAT_VERSION = "1.6"  # 1.1: entry revisions; 1.2: files; 1.3: file revisions; 1.4: content_html; 1.5: equipment; 1.6: project  # increase when the JSON structure changes
 
 
 def _person(user):
@@ -42,6 +42,15 @@ def experiment_to_dict(experiment, exported_by=None):
             "format_version": EXPORT_FORMAT_VERSION,
             "exported_at": _dt(timezone.now()),
             "exported_by": _person(exported_by),
+        },
+        "project": {
+            "identifier": experiment.project.identifier,
+            "title": experiment.project.title,
+            "description": experiment.project.description,
+            "aims": experiment.project.aims,
+            "status": experiment.project.status,
+            "responsible": _person(experiment.project.responsible),
+            "funding": experiment.project.funding,
         },
         "experiment": {
             "identifier": experiment.identifier,
@@ -326,6 +335,7 @@ def experiment_to_pdf(experiment, exported_by=None):
         Paragraph(escape(exp["title"]), styles["Title"]),
     ]
     meta = [
+        ["Project", f"{experiment.project.identifier} · {experiment.project.title}"],
         ["Status", experiment.get_status_display()],
         ["Responsible", who(exp["responsible"])],
         ["Dates", f"{exp['start_date']}" + (f" to {exp['end_date']}" if exp["end_date"] else "")],

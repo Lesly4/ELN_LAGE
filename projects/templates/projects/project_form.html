@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}{% if object %}Edit {{ object.identifier }}{% else %}New project{% endif %}{% endblock %}
+{% block breadcrumbs %}<a href="{% url 'projects:list' %}">Projects</a>
+  {% if object %}<i class="bi bi-chevron-right mx-2"></i><a href="{{ object.get_absolute_url }}">{{ object.identifier }}</a>{% endif %}<i class="bi bi-chevron-right mx-2"></i>{% if object %}Edit{% else %}New{% endif %}{% endblock %}
+
+{% block content %}
+<h1 class="h3 mb-3">{% if object %}Edit project {{ object.identifier }}{% else %}New project{% endif %}</h1>
+<form method="post">
+  {% csrf_token %}
+  {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+  <div class="row g-4">
+    <div class="col-lg-8">
+      <div class="eln-card">
+        <div class="eln-card-header"><span><i class="bi bi-folder2-open me-2"></i>Project</span></div>
+        <div class="p-3">
+          {% include "field.html" with field=form.identifier %}
+          {% include "field.html" with field=form.title %}
+          {% include "field.html" with field=form.description %}
+          {% include "field.html" with field=form.aims %}
+        </div>
+      </div>
+    </div>
+    <div class="col-lg-4">
+      <div class="eln-card">
+        <div class="eln-card-header"><span><i class="bi bi-sliders me-2"></i>Organisation</span></div>
+        <div class="p-3">
+          {% include "field.html" with field=form.status %}
+          {% include "field.html" with field=form.responsible %}
+          <div class="row">
+            <div class="col-6">{% include "field.html" with field=form.start_date %}</div>
+            <div class="col-6">{% include "field.html" with field=form.end_date %}</div>
+          </div>
+          {% include "field.html" with field=form.funding %}
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="mt-4 d-flex gap-2">
+    <button class="btn btn-primary"><i class="bi bi-check-lg"></i> Save</button>
+    <a class="btn btn-outline-secondary" href="{% if object %}{{ object.get_absolute_url }}{% else %}{% url 'projects:list' %}{% endif %}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

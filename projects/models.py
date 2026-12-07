@@ -1,0 +1,57 @@
+"""Projects: the top level of the notebook. A project groups as many
+experiments as needed (Project 1 -> N Experiment), like a folder."""
+
+from django.conf import settings
+from django.db import models
+from django.urls import reverse
+from django.utils import timezone
+
+from experiments.identifiers import next_identifier
+
+
+class Project(models.Model):
+    class Status(models.TextChoices):
+        ACTIVE = "active", "Active"
+        ON_HOLD = "on_hold", "On hold"
+        COMPLETED = "completed", "Completed"
+        ARCHIVED = "archived", "Archived"
+
+    identifier = models.CharField(
+        max_length=50,
+        unique=True,
+        blank=True,
+        help_text="Your own ID for this project (e.g. LIVER-OXSTRESS). "
+                  "Leave empty to get one automatically, e.g. PRJ-2026-001.",
+    )
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True, help_text="What the project is about.")
+    aims = models.TextField("aims", blank=True, help_text="The questions the project wants to answer.")
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.ACTIVE)
+    responsible = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="projects_responsible",
+        help_text="Principal investigator or project lead.",
+    )
+    start_date = models.DateField(default=timezone.localdate)
+    end_date = models.DateField(null=True, blank=True)
+    funding = models.CharField(max_length=200, blank=True, help_text="Grant or funding source, if any.")
+
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="projects_created", editable=False,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-start_date", "-created_at"]
+
+    def __str__(self):
+        return f"{self.identifier} {self.title}"
+
+    def get_absolute_url(self):
+        return reverse("projects:detail", kwargs={"pk": self.pk})
+
+    def save(self, *args, **kwargs):
+        if not self.identifier:
+            year = self.start_date.year if self.start_date else timezone.localdate().year
+            self.identifier = next_identifier(Project.objects.all(), f"PRJ-{year}-", 3)
+        super().save(*args, **kwargs)

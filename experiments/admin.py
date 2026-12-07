@@ -10,8 +10,8 @@ class SampleInline(admin.TabularInline):
 
 @admin.register(Experiment)
 class ExperimentAdmin(admin.ModelAdmin):
-    list_display = ["identifier", "title", "status", "responsible", "start_date", "is_deleted"]
-    list_filter = ["is_deleted", "status", "responsible", "start_date"]
+    list_display = ["identifier", "title", "project", "status", "responsible", "start_date", "is_deleted"]
+    list_filter = ["is_deleted", "project", "status", "responsible", "start_date"]
     search_fields = ["identifier", "title", "summary", "objective"]
     readonly_fields = ["identifier", "created_by", "created_at", "updated_at", "is_deleted", "deleted_at", "deleted_by"]
     inlines = [SampleInline]

@@ -2,6 +2,7 @@ from django import forms
 from django.conf import settings
 from django.urls import reverse
 
+from .identifiers import clean_free_identifier
 from .models import Attachment, Entry, Experiment, Sample
 from .richtext import is_empty, sanitize
 
@@ -23,7 +24,7 @@ class ExperimentForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = Experiment
         fields = [
-            "identifier", "title", "summary", "objective", "hypothesis", "status",
+            "project", "identifier", "title", "summary", "objective", "hypothesis", "status",
             "responsible", "start_date", "end_date", "location",
         ]
         widgets = {
@@ -37,6 +38,10 @@ class ExperimentForm(BootstrapMixin, forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        project_field = self.fields["project"]
+        project_field.queryset = project_field.queryset.order_by("identifier")
+        project_field.label_from_instance = lambda p: f"{p.identifier} · {p.title}"
+        project_field.empty_label = "- Choose a project -"
         if self.instance.pk:
             self.fields["identifier"].help_text = (
                 "Changing it is possible, but PDFs, labels or papers that already "
@@ -44,24 +49,8 @@ class ExperimentForm(BootstrapMixin, forms.ModelForm):
             )
 
     def clean_identifier(self):
-        """Any identifier the experimentalist wants, as long as it is unique.
-
-        Leading/trailing spaces are removed and inner runs of spaces collapsed.
-        Uniqueness ignores upper/lower case ("huh7-01" = "HUH7-01") and includes
-        experiments in the trash, which may be restored.
-        """
-        value = " ".join((self.cleaned_data.get("identifier") or "").split())
-        if not value:
-            if self.instance.pk:  # editing: keep the current ID rather than generating a new one
-                return self.instance.identifier
-            return ""  # creating: Experiment.save() generates EXP-YYYY-NNNN
-        if any(ord(ch) < 32 for ch in value):
-            raise forms.ValidationError("The identifier cannot contain control characters.")
-        taken = Experiment.all_objects.filter(identifier__iexact=value).exclude(pk=self.instance.pk).first()
-        if taken:
-            where = " (it is in the trash)" if taken.is_deleted else ""
-            raise forms.ValidationError(f"{taken.identifier} is already used by \"{taken.title}\"{where}.")
-        return value
+        """Any identifier, unique ignoring case, trash included (see identifiers.py)."""
+        return clean_free_identifier(self.cleaned_data.get("identifier"), self.instance, Experiment.all_objects.all())
 
     def validate_unique(self):
         # The default check uses Experiment.objects, which hides trashed experiments;

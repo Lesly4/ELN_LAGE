@@ -4,6 +4,8 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
+from projects.testing import default_project
+
 from experiments.models import Entry, Experiment
 
 from .models import Equipment, EquipmentSetting, EquipmentUsage
@@ -26,7 +28,7 @@ class EquipmentTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user("hana", password="pw-test-123")
         self.client.force_login(self.user)
-        self.experiment = Experiment.objects.create(title="Imaging", responsible=self.user, created_by=self.user)
+        self.experiment = Experiment.objects.create(project=default_project(), title="Imaging", responsible=self.user, created_by=self.user)
         self.confocal = Equipment.objects.create(
             name="Confocal C1Si", category="microscope", manufacturer="Nikon", model="C1Si",
             software="NIS-Elements", software_version="4.0", created_by=self.user,
@@ -102,7 +104,7 @@ class EquipmentTests(TestCase):
 
     def test_entry_choices_limited_to_this_experiment(self):
         mine = Entry.objects.create(experiment=self.experiment, author=self.user, content="imaging day")
-        other_exp = Experiment.objects.create(title="Other", responsible=self.user, created_by=self.user)
+        other_exp = Experiment.objects.create(project=default_project(), title="Other", responsible=self.user, created_by=self.user)
         other = Entry.objects.create(experiment=other_exp, author=self.user, content="x")
         qs = self.client.get(self.add_url).context["form"].fields["entry"].queryset
         self.assertIn(mine, qs)

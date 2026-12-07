@@ -7,6 +7,8 @@ from django.db import IntegrityError
 from django.test import TestCase
 from django.urls import reverse
 
+from projects.testing import default_project
+
 from .forms import EntryForm
 from .models import Entry, Experiment, Sample
 
@@ -20,7 +22,7 @@ class ExperimentModelTests(TestCase):
     def make_experiment(self, **kwargs):
         defaults = {"title": "Test", "responsible": self.user, "created_by": self.user}
         defaults.update(kwargs)
-        return Experiment.objects.create(**defaults)
+        return Experiment.objects.create(project=default_project(), **defaults)
 
     def test_identifier_is_generated_and_incremented(self):
         first = self.make_experiment(start_date=datetime.date(2026, 3, 3))
@@ -56,7 +58,7 @@ class ExperimentModelTests(TestCase):
 class EntryStrTests(TestCase):
     def test_str_uses_local_time_not_utc(self):
         user = User.objects.create_user("gus", password="pw-test-123")
-        exp = Experiment.objects.create(title="T", responsible=user, created_by=user)
+        exp = Experiment.objects.create(project=default_project(), title="T", responsible=user, created_by=user)
         entry = Entry.objects.create(
             experiment=exp, author=user, content="x",
             occurred_at=datetime.datetime(2026, 3, 9, 13, 0, tzinfo=datetime.timezone.utc),
@@ -67,8 +69,8 @@ class EntryStrTests(TestCase):
 class EntryFormTests(TestCase):
     def test_only_samples_of_this_experiment_are_offered(self):
         user = User.objects.create_user("bob", password="pw-test-123")
-        exp_a = Experiment.objects.create(title="A", responsible=user, created_by=user)
-        exp_b = Experiment.objects.create(title="B", responsible=user, created_by=user)
+        exp_a = Experiment.objects.create(project=default_project(), title="A", responsible=user, created_by=user)
+        exp_b = Experiment.objects.create(project=default_project(), title="B", responsible=user, created_by=user)
         sample_a = Sample.objects.create(experiment=exp_a, label="A1")
         Sample.objects.create(experiment=exp_b, label="B1")
         form = EntryForm(experiment=exp_a)
@@ -86,7 +88,7 @@ class ExperimentViewTests(TestCase):
     def test_create_experiment_records_creator(self):
         self.client.force_login(self.user)
         response = self.client.post(reverse("experiments:create"), {
-            "title": "HuH7 oxidative stress",
+            "project": default_project().pk, "title": "HuH7 oxidative stress",
             "status": "planned",
             "responsible": self.user.pk,
             "start_date": "2026-03-03",
@@ -98,7 +100,7 @@ class ExperimentViewTests(TestCase):
     def test_end_date_before_start_date_is_rejected(self):
         self.client.force_login(self.user)
         response = self.client.post(reverse("experiments:create"), {
-            "title": "Bad dates", "status": "planned", "responsible": self.user.pk,
+            "project": default_project().pk, "title": "Bad dates", "status": "planned", "responsible": self.user.pk,
             "start_date": "2026-03-09", "end_date": "2026-03-03",
         })
         self.assertEqual(response.status_code, 200)
@@ -106,7 +108,7 @@ class ExperimentViewTests(TestCase):
 
     def test_add_entry_and_sample_then_see_them_on_detail_page(self):
         self.client.force_login(self.user)
-        experiment = Experiment.objects.create(title="E", responsible=self.user, created_by=self.user)
+        experiment = Experiment.objects.create(project=default_project(), title="E", responsible=self.user, created_by=self.user)
         self.client.post(reverse("experiments:sample_create", args=[experiment.pk]),
                          {"label": "CTRL-1h", "condition": "no H2O2"})
         sample = experiment.samples.get()
@@ -122,15 +124,15 @@ class ExperimentViewTests(TestCase):
 
     def test_duplicate_sample_label_shows_form_error(self):
         self.client.force_login(self.user)
-        experiment = Experiment.objects.create(title="E", responsible=self.user, created_by=self.user)
+        experiment = Experiment.objects.create(project=default_project(), title="E", responsible=self.user, created_by=self.user)
         Sample.objects.create(experiment=experiment, label="S1")
         response = self.client.post(reverse("experiments:sample_create", args=[experiment.pk]), {"label": "S1"})
         self.assertContains(response, "already has a sample with this label")
 
     def test_search_filters_list(self):
         self.client.force_login(self.user)
-        Experiment.objects.create(title="Confocal imaging", responsible=self.user, created_by=self.user)
-        Experiment.objects.create(title="Western blot", responsible=self.user, created_by=self.user)
+        Experiment.objects.create(project=default_project(), title="Confocal imaging", responsible=self.user, created_by=self.user)
+        Experiment.objects.create(project=default_project(), title="Western blot", responsible=self.user, created_by=self.user)
         response = self.client.get(reverse("experiments:list"), {"q": "confocal"})
         # Check the table's data, not the whole page: the sidebar lists recent experiments too.
         titles = [e.title for e in response.context["experiment_list"]]
@@ -141,8 +143,8 @@ class LayoutTests(TestCase):
     def test_sidebar_lists_recent_experiments_and_status_cards_count(self):
         user = User.objects.create_user("jo", password="pw-test-123")
         self.client.force_login(user)
-        Experiment.objects.create(title="Done one", status="completed", responsible=user, created_by=user)
-        Experiment.objects.create(title="Running", status="in_progress", responsible=user, created_by=user)
+        Experiment.objects.create(project=default_project(), title="Done one", status="completed", responsible=user, created_by=user)
+        Experiment.objects.create(project=default_project(), title="Running", status="in_progress", responsible=user, created_by=user)
         response = self.client.get(reverse("experiments:list"))
         self.assertEqual(len(response.context["sidebar_recent"]), 2)
         cards = {value: count for value, label, count in response.context["status_cards"]}
@@ -159,7 +161,7 @@ class ExportTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user("dana", password="pw-test-123")
         self.client.force_login(self.user)
-        self.experiment = Experiment.objects.create(title="HuH7 <stress> & imaging", responsible=self.user, created_by=self.user)
+        self.experiment = Experiment.objects.create(project=default_project(), title="HuH7 <stress> & imaging", responsible=self.user, created_by=self.user)
         sample = Sample.objects.create(experiment=self.experiment, label="H2O2-1h", condition="800 µM")
         first = Entry.objects.create(experiment=self.experiment, author=self.user, content="Added H2O2")
         first.samples.add(sample)
@@ -197,7 +199,7 @@ class EditAndDeleteTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user("erin", password="pw-test-123")
         self.client.force_login(self.user)
-        self.experiment = Experiment.objects.create(title="E", responsible=self.user, created_by=self.user)
+        self.experiment = Experiment.objects.create(project=default_project(), title="E", responsible=self.user, created_by=self.user)
         self.sample = Sample.objects.create(experiment=self.experiment, label="S1")
         self.entry = Entry.objects.create(experiment=self.experiment, author=self.user,
                                           entry_type="observation", content="800 uM")
@@ -232,7 +234,7 @@ class EditAndDeleteTests(TestCase):
         self.assertContains(response, "800 uM")
 
     def test_entry_of_another_experiment_gives_404(self):
-        other = Experiment.objects.create(title="O", responsible=self.user, created_by=self.user)
+        other = Experiment.objects.create(project=default_project(), title="O", responsible=self.user, created_by=self.user)
         url = reverse("experiments:entry_update", args=[other.pk, self.entry.pk])
         self.assertEqual(self.client.get(url).status_code, 404)
 
@@ -298,7 +300,7 @@ class AttachmentTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user("fay", password="pw-test-123")
         self.client.force_login(self.user)
-        self.experiment = Experiment.objects.create(title="E", responsible=self.user, created_by=self.user)
+        self.experiment = Experiment.objects.create(project=default_project(), title="E", responsible=self.user, created_by=self.user)
         self.entry = Entry.objects.create(experiment=self.experiment, author=self.user, content="imaging")
         self.url = reverse("experiments:attachment_upload", args=[self.experiment.pk])
 
@@ -417,7 +419,7 @@ class RichTextTests(TestCase):
     def test_entry_saved_through_form_is_cleaned_and_rendered(self):
         user = User.objects.create_user("hal", password="pw-test-123")
         self.client.force_login(user)
-        exp = Experiment.objects.create(title="E", responsible=user, created_by=user)
+        exp = Experiment.objects.create(project=default_project(), title="E", responsible=user, created_by=user)
         self.client.post(reverse("experiments:entry_create", args=[exp.pk]), {
             "entry_type": "note", "occurred_at": "2026-03-04T10:30",
             "content": '<p><strong>800 µM</strong><script>x()</script></p>',
@@ -433,7 +435,7 @@ class RichTextTests(TestCase):
     def test_empty_editor_is_rejected(self):
         user = User.objects.create_user("ivy", password="pw-test-123")
         self.client.force_login(user)
-        exp = Experiment.objects.create(title="E", responsible=user, created_by=user)
+        exp = Experiment.objects.create(project=default_project(), title="E", responsible=user, created_by=user)
         response = self.client.post(reverse("experiments:entry_create", args=[exp.pk]), {
             "entry_type": "note", "occurred_at": "2026-03-04T10:30", "content": "<p><br></p>",
         })
@@ -461,7 +463,7 @@ class TrashTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user("gil", password="pw-test-123")
         self.client.force_login(self.user)
-        self.experiment = Experiment.objects.create(title="Old test", responsible=self.user, created_by=self.user)
+        self.experiment = Experiment.objects.create(project=default_project(), title="Old test", responsible=self.user, created_by=self.user)
         self.entry = Entry.objects.create(experiment=self.experiment, author=self.user, content="x")
         self.client.post(reverse("experiments:attachment_upload", args=[self.experiment.pk]),
                          {"files": [SimpleUploadedFile("d.csv", b"1,2")], "category": "raw_data", "description": ""})
@@ -519,7 +521,7 @@ class TrashTests(TestCase):
         self.assertFalse(os.path.exists(path))
 
     def test_empty_trash_deletes_only_trashed_experiments(self):
-        keep = Experiment.objects.create(title="Keep", responsible=self.user, created_by=self.user)
+        keep = Experiment.objects.create(project=default_project(), title="Keep", responsible=self.user, created_by=self.user)
         self.trash()
         self.assertContains(self.client.get(reverse("experiments:trash_empty")), "Old test")
         with self.captureOnCommitCallbacks(execute=True):
@@ -528,7 +530,7 @@ class TrashTests(TestCase):
 
     def test_identifier_of_trashed_experiment_is_not_reused(self):
         self.trash()
-        new = Experiment.objects.create(title="New", responsible=self.user, created_by=self.user)
+        new = Experiment.objects.create(project=default_project(), title="New", responsible=self.user, created_by=self.user)
         self.assertNotEqual(new.identifier, self.experiment.identifier)
 
 
@@ -551,7 +553,7 @@ class RichTextTableTests(TestCase):
     def test_table_in_exports(self):
         user = User.objects.create_user("ivy", password="pw-test-123")
         self.client.force_login(user)
-        exp = Experiment.objects.create(title="E", responsible=user, created_by=user)
+        exp = Experiment.objects.create(project=default_project(), title="E", responsible=user, created_by=user)
         Entry.objects.create(experiment=exp, author=user, content=sanitize(self.TABLE))
         data = self.client.get(reverse("experiments:export", args=[exp.pk, "json"])).json()
         self.assertEqual(data["entries"][0]["content"], "Sample | Dose (uM)\nS1 | 800")
@@ -654,7 +656,7 @@ class EntryImageUploadTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user("ida", password="pw-test-123")
         self.client.force_login(self.user)
-        self.experiment = Experiment.objects.create(title="Img", responsible=self.user, created_by=self.user)
+        self.experiment = Experiment.objects.create(project=default_project(), title="Img", responsible=self.user, created_by=self.user)
         self.url = reverse("experiments:entry_image_upload", args=[self.experiment.pk])
 
     def test_image_is_stored_as_experiment_file(self):
@@ -713,17 +715,17 @@ class CustomIdentifierTests(TestCase):
         self.client.force_login(self.user)
 
     def form(self, identifier, instance=None):
-        data = {"identifier": identifier, "title": "T", "status": "planned",
+        data = {"identifier": identifier, "project": default_project().pk, "title": "T", "status": "planned",
                 "responsible": self.user.pk, "start_date": "2026-03-03"}
         return ExperimentForm(data=data, instance=instance)
 
     def make(self, identifier="", **extra):
-        return Experiment.objects.create(identifier=identifier, title="T", responsible=self.user,
+        return Experiment.objects.create(project=default_project(), identifier=identifier, title="T", responsible=self.user,
                                          created_by=self.user, start_date=datetime.date(2026, 3, 3), **extra)
 
     def test_experimentalist_chooses_any_identifier(self):
         response = self.client.post(reverse("experiments:create"), {
-            "identifier": "  HuH7 H2O2 / run #3  ", "title": "Stress", "status": "planned",
+            "identifier": "  HuH7 H2O2 / run #3  ", "project": default_project().pk, "title": "Stress", "status": "planned",
             "responsible": self.user.pk, "start_date": "2026-03-03"})
         experiment = Experiment.objects.get()
         self.assertRedirects(response, experiment.get_absolute_url())
@@ -772,7 +774,7 @@ class CustomIdentifierTests(TestCase):
         edit_url = reverse("experiments:update", args=[experiment.pk])
         self.assertContains(detail, f"{edit_url}?focus=identifier")
         self.assertContains(self.client.get(edit_url + "?focus=identifier"), "autofocus")
-        response = self.client.post(edit_url, {"identifier": "NEW-2", "title": "T", "status": "planned",
+        response = self.client.post(edit_url, {"identifier": "NEW-2", "project": default_project().pk, "title": "T", "status": "planned",
                                                "responsible": self.user.pk, "start_date": "2026-03-03"})
         self.assertRedirects(response, experiment.get_absolute_url())
         experiment.refresh_from_db()

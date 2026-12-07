@@ -8,7 +8,6 @@ Entry       0..1 -- * Entry   (an entry can amend an earlier one)
 
 import hashlib
 import mimetypes
-import re
 import uuid
 from pathlib import PurePath
 
@@ -16,6 +15,8 @@ from django.conf import settings
 from django.db import models
 from django.urls import reverse
 from django.utils import timezone
+
+from .identifiers import next_identifier, safe_identifier
 
 
 class ExperimentQuerySet(models.QuerySet):
@@ -48,6 +49,14 @@ class Experiment(models.Model):
         blank=True,
         help_text="Your own ID for this experiment (e.g. HUH7-H2O2-03). "
                   "Leave empty to get one automatically, e.g. EXP-2026-0001.",
+    )
+    # Every experiment is filed in a project (like a file in a folder).
+    # PROTECT: a project that still holds experiments cannot be deleted.
+    project = models.ForeignKey(
+        "projects.Project",
+        on_delete=models.PROTECT,
+        related_name="experiments",
+        help_text="The project this experiment belongs to.",
     )
     title = models.CharField(max_length=200)
     summary = models.TextField("short description", blank=True)
@@ -110,28 +119,13 @@ class Experiment(models.Model):
         # Simple per-year counter. Good enough for one lab on SQLite; with many
         # concurrent users we would need a database sequence (see guide).
         year = self.start_date.year if self.start_date else timezone.localdate().year
-        prefix = f"EXP-{year}-"
-        # Only identifiers of the automatic form EXP-YYYY-<digits> count: a custom
-        # one such as "EXP-2026-pilot" must not break the counter.
         # all_objects: an identifier held by a trashed experiment is never reused.
-        numbers = [
-            int(value.removeprefix(prefix))
-            for value in Experiment.all_objects.filter(identifier__startswith=prefix)
-            .values_list("identifier", flat=True)
-            if re.fullmatch(r"\d+", value.removeprefix(prefix))
-        ]
-        number = max(numbers, default=0) + 1
-        candidate = f"{prefix}{number:04d}"
-        while Experiment.all_objects.filter(identifier__iexact=candidate).exists():  # taken by hand
-            number += 1
-            candidate = f"{prefix}{number:04d}"
-        return candidate
+        return next_identifier(Experiment.all_objects.all(), f"EXP-{year}-", 4)
 
     @property
     def safe_identifier(self):
-        """The identifier made safe for folder and file names (custom IDs may
-        contain spaces, slashes, quotes...)."""
-        return re.sub(r"[^A-Za-z0-9._-]+", "_", self.identifier).strip("._") or f"experiment-{self.pk}"
+        """The identifier made safe for folder and file names."""
+        return safe_identifier(self.identifier, f"experiment-{self.pk}")
 
     def move_to_trash(self, user):
         self.is_deleted, self.deleted_at, self.deleted_by = True, timezone.now(), user

@@ -22,6 +22,10 @@ STATUS_ICONS = {
     "in_progress": "bi-play-circle",
     "completed": "bi-check-circle",
     "abandoned": "bi-x-circle",
+    # project statuses
+    "active": "bi-play-circle",
+    "on_hold": "bi-pause-circle",
+    "archived": "bi-archive",
 }
 
 

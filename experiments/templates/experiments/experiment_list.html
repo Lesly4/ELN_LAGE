@@ -7,7 +7,7 @@
 <header class="page-header">
   <div class="page-header-main">
     <h1>Experiments</h1>
-    <p class="page-subtitle">All experiments recorded in the notebook.</p>
+    <p class="page-subtitle">All experiments of all projects. To file a new one, open its <a href="{% url 'projects:list' %}">project</a>.</p>
   </div>
   <div class="page-actions">
     <a class="btn btn-primary" href="{% url 'experiments:create' %}"><i class="bi bi-plus-lg"></i> New experiment</a>
@@ -45,7 +45,7 @@
   <div class="table-responsive">
   <table class="table eln-table align-middle">
     <thead><tr>
-      <th style="width: 9rem">ID</th><th>Title</th><th style="width: 9rem">Status</th><th>Responsible</th>
+      <th style="width: 9rem">ID</th><th>Title</th><th>Project</th><th style="width: 9rem">Status</th><th>Responsible</th>
       <th style="width: 7rem">Start</th><th class="text-center" style="width: 5rem">Entries</th>
       <th class="text-center" style="width: 5rem">Samples</th><th style="width: 7rem">Updated</th>
     </tr></thead>
@@ -55,6 +55,7 @@
         <td><a class="eln-id text-decoration-none" href="{{ experiment.get_absolute_url }}">{{ experiment.identifier }}</a></td>
         <td><div class="fw-medium">{{ experiment.title }}</div>
           {% if experiment.summary %}<div class="small text-muted text-truncate" style="max-width: 22rem">{{ experiment.summary }}</div>{% endif %}</td>
+        <td><a class="project-link" href="{{ experiment.project.get_absolute_url }}" onclick="event.stopPropagation()" title="{{ experiment.project.title }}"><i class="bi bi-folder2-open me-1"></i>{{ experiment.project.identifier }}</a></td>
         <td><span class="status-pill status-{{ experiment.status }} text-nowrap"><i class="bi {{ experiment.status|status_icon }}"></i>{{ experiment.get_status_display }}</span></td>
         <td>{{ experiment.responsible }}</td>
         <td class="small text-nowrap">{{ experiment.start_date|date:"Y-m-d" }}</td>

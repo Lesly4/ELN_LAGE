@@ -738,3 +738,62 @@ can become inconsistent between people. A lab convention, such as
 `<cell line>-<treatment>-<number>`, keeps them findable (the F in FAIR).
 
 **Tests:** `CustomIdentifierTests` (80 tests in total).
+
+## Step 22. Projects: experiments filed in folders
+
+Goal: the experimentalist first creates a **project**, then creates as many
+**experiments** as needed inside it. Decision (Lesly): every experiment must
+belong to a project.
+
+**Data model (one-to-many):**
+
+```
+Project 1 ──── N Experiment 1 ──── N Entry / Sample / File / Equipment used
+```
+
+`Experiment.project` is a `ForeignKey` to the new `projects.Project` model, with
+`on_delete=PROTECT`: a project that still holds experiments cannot be deleted, so
+deleting a project can never delete experiments as a side effect. An empty project
+can be deleted. A finished one can be set to **Archived**, which hides it from the
+list without losing anything.
+
+**Project fields:** identifier (free, like experiments; left empty it becomes
+`PRJ-YYYY-NNN`), title, description, aims, status (active, on hold, completed,
+archived), responsible (PI), start/end dates, funding.
+
+**Existing data:** migration `experiments/0007_experiment_project` works in three
+steps:
+1. add the column, allowing empty values;
+2. file every existing experiment, trash included, in a project `PRJ-GENERAL`
+   ("General");
+3. make the column required.
+
+Rename "General" or move its experiments to other projects. The migration also
+runs backwards (`migrate experiments 0006`).
+
+**Pages:**
+
+| Page | Address |
+|---|---|
+| Projects (cards) | `/projects/` |
+| One project and its experiments | `/projects/<pk>/` |
+| New / edit / delete project | `/projects/new/`, `/projects/<pk>/edit/`, `/projects/<pk>/delete/` |
+| New experiment in a project | `/new/?project=<pk>` (the project is pre-selected) |
+
+The sidebar has **Project** and **Experiment** buttons, and a **Projects** link
+above **All experiments**. Breadcrumbs now read Projects › project › experiment.
+To move an experiment to another project, edit the experiment and change
+**Project**. Experiment URLs (`/<pk>/`) did not change, so old links still work.
+
+**Exports:** the JSON (format 1.6) has a `project` block, and the PDF shows the project.
+
+**Pitfall found while testing (worth remembering):**
+`project.experiments` uses the *default* manager of Experiment, which hides the
+trash. To count trashed experiments of a project, use
+`Experiment.all_objects.filter(project=project)`.
+
+**Next step (not done):** permissions per project (members, read-only guests).
+At the moment every logged-in user sees every project.
+
+**Tests:** `projects/tests.py` (11 tests); `projects/testing.py` gives other test
+suites a `default_project()` (92 tests in total).
