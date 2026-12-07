@@ -149,11 +149,25 @@ STATIC_ROOT = BASE_DIR / "staticfiles"  # filled by collectstatic for deployment
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
 
-MAILERS = {
-    "default": {
-        "BACKEND": "django.core.mail.backends.console.EmailBackend",
-    },
-}
+# Development: emails are printed in the terminal. On a server, set
+# EMAIL_HOST (and the other EMAIL_* variables) to send real emails by SMTP,
+# e.g. for password resets.
+if os.environ.get("EMAIL_HOST"):
+    MAILERS = {
+        "default": {
+            "BACKEND": "django.core.mail.backends.smtp.EmailBackend",
+            "OPTIONS": {
+                "host": os.environ["EMAIL_HOST"],
+                "port": int(os.environ.get("EMAIL_PORT", "587")),
+                "username": os.environ.get("EMAIL_USER", ""),
+                "password": os.environ.get("EMAIL_PASSWORD", ""),
+                "use_tls": os.environ.get("EMAIL_USE_TLS", "1") == "1",
+            },
+        },
+    }
+else:
+    MAILERS = {"default": {"BACKEND": "django.core.mail.backends.console.EmailBackend"}}
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "eln@localhost")
 
 
 # Custom user model: set at the very start of a project, because changing it
@@ -177,3 +191,36 @@ ELN_MAX_UPLOAD_MB = int(os.environ.get("ELN_MAX_UPLOAD_MB", "100"))
 # Above this size Django streams uploads to a temporary file instead of RAM.
 FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
+
+# ---------------------------------------------------------------------------
+# HTTPS in production
+# ---------------------------------------------------------------------------
+# On a real server the ELN must be served over HTTPS: passwords and lab data
+# travel over the network, and browsers only give full features (such as the
+# modern clipboard) to secure pages. These settings switch on automatically
+# when DEBUG is off; each one can be turned off with its environment variable
+# (e.g. DJANGO_SECURE_SSL_REDIRECT=0 while testing a server without a certificate).
+def env_flag(name, default):
+    return os.environ.get(name, "1" if default else "0") == "1"
+
+
+if not DEBUG:
+    SECURE_SSL_REDIRECT = env_flag("DJANGO_SECURE_SSL_REDIRECT", True)   # http -> https
+    SESSION_COOKIE_SECURE = env_flag("DJANGO_SECURE_COOKIES", True)       # login cookie only over https
+    CSRF_COOKIE_SECURE = env_flag("DJANGO_SECURE_COOKIES", True)
+    # HSTS tells browsers "always use https for this site". Start small (1 hour);
+    # increase (e.g. 31536000 = 1 year) once HTTPS works reliably.
+    SECURE_HSTS_SECONDS = int(os.environ.get("DJANGO_HSTS_SECONDS", "3600"))
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+    SECURE_REFERRER_POLICY = "same-origin"
+    X_FRAME_OPTIONS = "DENY"
+
+# Behind a reverse proxy (nginx, Apache, a university load balancer) that
+# handles the certificate, Django sees plain http. Set DJANGO_BEHIND_PROXY=1
+# ONLY if the proxy sends "X-Forwarded-Proto: https"; otherwise anyone could
+# fake that header.
+if env_flag("DJANGO_BEHIND_PROXY", False):
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+# Full addresses allowed to send forms, e.g. "https://eln.example.org".
+CSRF_TRUSTED_ORIGINS = [o for o in os.environ.get("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",") if o]
