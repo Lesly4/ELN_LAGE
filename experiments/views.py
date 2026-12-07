@@ -172,7 +172,7 @@ class ExperimentExportView(LoginRequiredMixin, View):
         if fmt not in ("json", "pdf"):
             raise Http404("Unknown export format")
         experiment = get_object_or_404(Experiment, pk=pk)
-        filename = f"{experiment.identifier}"
+        filename = experiment.safe_identifier  # custom IDs may contain characters not allowed in file names
         if fmt == "json":
             data = experiment_to_dict(experiment, exported_by=request.user)
             response = JsonResponse(data, json_dumps_params={"indent": 2, "ensure_ascii": False})

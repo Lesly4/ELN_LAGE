@@ -701,3 +701,67 @@ class EntryImageUploadTests(TestCase):
         self.assertIn('<font size="15"><b>Result</b></font>', markup)
         self.assertTrue(self.client.get(reverse("experiments:export", args=[self.experiment.pk, "pdf"]))
                         .content.startswith(b"%PDF"))
+
+
+# ---- Custom experiment identifiers (Step 21) ----
+from .forms import ExperimentForm
+
+
+class CustomIdentifierTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("jo", password="pw-test-123")
+        self.client.force_login(self.user)
+
+    def form(self, identifier, instance=None):
+        data = {"identifier": identifier, "title": "T", "status": "planned",
+                "responsible": self.user.pk, "start_date": "2026-03-03"}
+        return ExperimentForm(data=data, instance=instance)
+
+    def make(self, identifier="", **extra):
+        return Experiment.objects.create(identifier=identifier, title="T", responsible=self.user,
+                                         created_by=self.user, start_date=datetime.date(2026, 3, 3), **extra)
+
+    def test_experimentalist_chooses_any_identifier(self):
+        response = self.client.post(reverse("experiments:create"), {
+            "identifier": "  HuH7 H2O2 / run #3  ", "title": "Stress", "status": "planned",
+            "responsible": self.user.pk, "start_date": "2026-03-03"})
+        experiment = Experiment.objects.get()
+        self.assertRedirects(response, experiment.get_absolute_url())
+        self.assertEqual(experiment.identifier, "HuH7 H2O2 / run #3")  # spaces trimmed only
+        self.assertEqual(experiment.safe_identifier, "HuH7_H2O2_run_3")
+
+    def test_empty_identifier_is_generated(self):
+        form = self.form("")
+        self.assertTrue(form.is_valid(), form.errors)
+        form.instance.created_by = self.user
+        self.assertEqual(form.save().identifier, "EXP-2026-0001")
+
+    def test_duplicate_is_rejected_ignoring_case_and_trash(self):
+        old = self.make("HUH7-01")
+        self.assertFalse(self.form("huh7-01").is_valid())
+        old.move_to_trash(self.user)
+        form = self.form("HUH7-01")
+        self.assertFalse(form.is_valid())
+        self.assertIn("trash", str(form.errors["identifier"]))
+
+    def test_identifier_can_be_changed_and_kept(self):
+        experiment = self.make("A-1")
+        form = self.form("B-2", instance=experiment)
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.save().identifier, "B-2")
+        form = self.form("", instance=experiment)  # emptied while editing: keep the current one
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.save().identifier, "B-2")
+
+    def test_counter_ignores_custom_ids_and_skips_taken_ones(self):
+        self.make("EXP-2026-pilot")
+        self.make("EXP-2026-0002")  # typed by hand
+        self.assertEqual(self.make().identifier, "EXP-2026-0003")
+        self.make("exp-2026-0005")  # same as an automatic ID apart from case
+        self.assertEqual(self.make().identifier, "EXP-2026-0004")
+        self.assertEqual(self.make().identifier, "EXP-2026-0006")
+
+    def test_export_filename_is_safe(self):
+        experiment = self.make('Run "A"/B')
+        response = self.client.get(reverse("experiments:export", args=[experiment.pk, "json"]))
+        self.assertEqual(response["Content-Disposition"], 'attachment; filename="Run_A_B.json"')

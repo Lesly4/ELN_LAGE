@@ -701,3 +701,40 @@ a rule: add them only if experimentalists ask for them.
 
 **Tests:** `EditorToolsSanitizerTests` and `EntryImageUploadTests` in
 `experiments/tests.py` (74 tests in total).
+
+## Step 21. Experiment identifiers chosen by the experimentalist
+
+Goal: the experimentalist can give an experiment any identifier (for example
+`HuH7-H2O2-run3`, a lab-book number or a project code) instead of the
+automatic `EXP-YYYY-NNNN`.
+
+**Rules (decided in `ExperimentForm.clean_identifier`):**
+
+| Case | Result |
+|---|---|
+| Field left empty when creating | automatic `EXP-YYYY-NNNN`, as before |
+| Any text typed | kept as typed; only spaces at the ends and doubled inner spaces are removed |
+| Same as an existing ID, even with other upper/lower case, even in the trash | refused, with the title of the experiment that uses it |
+| Emptied while editing | the current ID is kept |
+| Changed while editing | allowed, with a warning: PDFs and labels already printed still show the old ID |
+
+**Details worth understanding:**
+
+1. *Database:* `identifier` is still `unique=True`, now up to 50 characters and
+   editable (migration `0006_flexible_identifier`).
+2. *Why a custom uniqueness check?* Django's automatic check uses
+   `Experiment.objects`, which hides trashed experiments. A trashed experiment can
+   be restored, so its ID must stay reserved: the form checks `all_objects`.
+3. *Counter:* only IDs of the exact form `EXP-YYYY-<digits>` count, so a custom ID
+   like `EXP-2026-pilot` cannot break it, and an automatic ID that someone already
+   typed by hand is skipped.
+4. *Files and downloads:* an ID may contain spaces, `/` or quotes, which are not safe in
+   folder or file names. `Experiment.safe_identifier` (`HuH7 H2O2 / run #3` becomes
+   `HuH7_H2O2_run_3`) is used for the attachment folder and the export file name.
+   Files uploaded earlier keep their old folder, because the stored path does not change.
+
+**Point to discuss with your supervisor (my opinion):** free IDs are flexible but
+can become inconsistent between people. A lab convention, such as
+`<cell line>-<treatment>-<number>`, keeps them findable (the F in FAIR).
+
+**Tests:** `CustomIdentifierTests` (80 tests in total).

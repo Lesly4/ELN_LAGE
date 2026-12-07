@@ -8,6 +8,7 @@ Entry       0..1 -- * Entry   (an entry can amend an earlier one)
 
 import hashlib
 import mimetypes
+import re
 import uuid
 from pathlib import PurePath
 
@@ -42,10 +43,11 @@ class Experiment(models.Model):
         ABANDONED = "abandoned", "Abandoned"
 
     identifier = models.CharField(
-        max_length=20,
+        max_length=50,
         unique=True,
-        editable=False,
-        help_text="Human-readable ID generated automatically, e.g. EXP-2026-0001.",
+        blank=True,
+        help_text="Your own ID for this experiment (e.g. HUH7-H2O2-03). "
+                  "Leave empty to get one automatically, e.g. EXP-2026-0001.",
     )
     title = models.CharField(max_length=200)
     summary = models.TextField("short description", blank=True)
@@ -109,15 +111,27 @@ class Experiment(models.Model):
         # concurrent users we would need a database sequence (see guide).
         year = self.start_date.year if self.start_date else timezone.localdate().year
         prefix = f"EXP-{year}-"
-        last = (
-            # all_objects: an identifier held by a trashed experiment is never reused.
-            Experiment.all_objects.filter(identifier__startswith=prefix)
-            .order_by("-identifier")
+        # Only identifiers of the automatic form EXP-YYYY-<digits> count: a custom
+        # one such as "EXP-2026-pilot" must not break the counter.
+        # all_objects: an identifier held by a trashed experiment is never reused.
+        numbers = [
+            int(value.removeprefix(prefix))
+            for value in Experiment.all_objects.filter(identifier__startswith=prefix)
             .values_list("identifier", flat=True)
-            .first()
-        )
-        number = int(last.removeprefix(prefix)) + 1 if last else 1
-        return f"{prefix}{number:04d}"
+            if re.fullmatch(r"\d+", value.removeprefix(prefix))
+        ]
+        number = max(numbers, default=0) + 1
+        candidate = f"{prefix}{number:04d}"
+        while Experiment.all_objects.filter(identifier__iexact=candidate).exists():  # taken by hand
+            number += 1
+            candidate = f"{prefix}{number:04d}"
+        return candidate
+
+    @property
+    def safe_identifier(self):
+        """The identifier made safe for folder and file names (custom IDs may
+        contain spaces, slashes, quotes...)."""
+        return re.sub(r"[^A-Za-z0-9._-]+", "_", self.identifier).strip("._") or f"experiment-{self.pk}"
 
     def move_to_trash(self, user):
         self.is_deleted, self.deleted_at, self.deleted_by = True, timezone.now(), user
@@ -268,7 +282,7 @@ def attachment_upload_path(instance, filename):
     and a random prefix so two files with the same name never overwrite each other.
     """
     safe_name = PurePath(filename).name
-    return f"attachments/{instance.experiment.identifier}/{uuid.uuid4().hex[:12]}_{safe_name}"
+    return f"attachments/{instance.experiment.safe_identifier}/{uuid.uuid4().hex[:12]}_{safe_name}"
 
 
 class AttachmentQuerySet(models.QuerySet):

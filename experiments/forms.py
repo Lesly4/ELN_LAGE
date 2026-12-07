@@ -23,16 +23,55 @@ class ExperimentForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = Experiment
         fields = [
-            "title", "summary", "objective", "hypothesis", "status",
+            "identifier", "title", "summary", "objective", "hypothesis", "status",
             "responsible", "start_date", "end_date", "location",
         ]
         widgets = {
+            "identifier": forms.TextInput(attrs={"placeholder": "Automatic (EXP-YYYY-NNNN)", "autocomplete": "off"}),
             "start_date": forms.DateInput(attrs={"type": "date"}),
             "end_date": forms.DateInput(attrs={"type": "date"}),
             "summary": forms.Textarea(attrs={"rows": 2}),
             "objective": forms.Textarea(attrs={"rows": 3}),
             "hypothesis": forms.Textarea(attrs={"rows": 2}),
         }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance.pk:
+            self.fields["identifier"].help_text = (
+                "Changing it is possible, but PDFs, labels or papers that already "
+                "cite the old ID will no longer match."
+            )
+
+    def clean_identifier(self):
+        """Any identifier the experimentalist wants, as long as it is unique.
+
+        Leading/trailing spaces are removed and inner runs of spaces collapsed.
+        Uniqueness ignores upper/lower case ("huh7-01" = "HUH7-01") and includes
+        experiments in the trash, which may be restored.
+        """
+        value = " ".join((self.cleaned_data.get("identifier") or "").split())
+        if not value:
+            if self.instance.pk:  # editing: keep the current ID rather than generating a new one
+                return self.instance.identifier
+            return ""  # creating: Experiment.save() generates EXP-YYYY-NNNN
+        if any(ord(ch) < 32 for ch in value):
+            raise forms.ValidationError("The identifier cannot contain control characters.")
+        taken = Experiment.all_objects.filter(identifier__iexact=value).exclude(pk=self.instance.pk).first()
+        if taken:
+            where = " (it is in the trash)" if taken.is_deleted else ""
+            raise forms.ValidationError(f"{taken.identifier} is already used by \"{taken.title}\"{where}.")
+        return value
+
+    def validate_unique(self):
+        # The default check uses Experiment.objects, which hides trashed experiments;
+        # clean_identifier() already checked all of them (all_objects).
+        exclude = self._get_validation_exclusions()
+        exclude.add("identifier")
+        try:
+            self.instance.validate_unique(exclude=exclude)
+        except forms.ValidationError as error:
+            self._update_errors(error)
 
     def clean(self):
         cleaned = super().clean()
