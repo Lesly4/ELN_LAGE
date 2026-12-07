@@ -797,3 +797,40 @@ At the moment every logged-in user sees every project.
 
 **Tests:** `projects/tests.py` (11 tests); `projects/testing.py` gives other test
 suites a `default_project()` (92 tests in total).
+
+## Step 23. A project tree in the sidebar
+
+Goal: replace the flat "Recent" list (titles only, no context) with a tree like a
+file explorer: **project folders that open to show their experiments**.
+
+**What it shows:** every project that is not archived, ordered by identifier. Each
+row shows the ID in small monospace above the title, plus the number of experiments.
+Inside a folder, experiments are listed with a status dot, ID and title, most
+recently changed first. A folder shows at most 8 experiments, then a link
+"All N experiments". Trashed experiments are not listed.
+
+**Behaviour:**
+- The folder of the page you are on is open, and the current experiment is highlighted.
+- Click the arrow to open or close a folder. Open folders are remembered in this
+  browser (`localStorage`, key `eln.sidebar.openProjects`).
+- The filter box searches project and experiment IDs and titles as you type.
+  Esc clears it.
+- `+` next to "Projects" creates a project. An empty project offers "Add an experiment".
+
+**How it is built:**
+
+| Piece | Role |
+|---|---|
+| `experiments/context_processors.py` | `sidebar_projects`: projects with their experiments loaded by `Prefetch(..., to_attr="sidebar_experiments")`, so the whole tree costs 2 SQL queries |
+| `templates/partials/_sidebar_projects.html` | the tree markup, included by `base.html` |
+| `static/js/sidebar-tree.js` | open/close, remember, filter |
+
+**Django detail worth remembering:** `{# ... #}` comments are single-line only. A
+multi-line comment needs `{% comment %} ... {% endcomment %}`, otherwise the text
+shows on the page (this happened while building the tree).
+
+**Limit (my estimate, not measured):** the tree loads every experiment of every
+open project on each page. That is fine for a lab with a few hundred experiments.
+With thousands, it should load folders on demand.
+
+**Tests:** `SidebarTreeTests` in `projects/tests.py` (95 tests in total).

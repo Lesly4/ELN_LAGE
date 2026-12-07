@@ -28,23 +28,14 @@
       {% with url=request.resolver_match.url_name %}
       <div class="sidebar-section">Notebook</div>
       <nav class="sidebar-nav">
-        <a class="{% if request.resolver_match.app_name == 'projects' %}active{% endif %}" href="{% url 'projects:list' %}"><i class="bi bi-folder2-open"></i> Projects</a>
+        <a class="{% if request.resolver_match.app_name == 'projects' %}active{% endif %}" href="{% url 'projects:list' %}"><i class="bi bi-folder2-open"></i> All projects</a>
         <a class="{% if url == 'list' and request.resolver_match.app_name == 'experiments' %}active{% endif %}" href="{% url 'experiments:list' %}"><i class="bi bi-grid"></i> All experiments</a>
       </nav>
       <div class="sidebar-section">Lab</div>
       <nav class="sidebar-nav">
         <a class="{% if request.resolver_match.app_name == 'equipment' and 'usage' not in url %}active{% endif %}" href="{% url 'equipment:list' %}"><i class="bi bi-cpu"></i> Equipment</a>
       </nav>
-      {% if sidebar_recent %}
-      <div class="sidebar-section">Recent</div>
-      <nav class="sidebar-nav sidebar-recent">
-        {% for exp in sidebar_recent %}
-          <a class="{% if experiment.pk == exp.pk %}active{% endif %}" href="{{ exp.get_absolute_url }}" title="{{ exp.title }}">
-            <span class="dot status-dot-{{ exp.status }}"></span><span class="text-truncate">{{ exp.title }}</span>
-          </a>
-        {% endfor %}
-      </nav>
-      {% endif %}
+      {% include "partials/_sidebar_projects.html" %}
       {# Trash bin: deleted experiments wait here until the trash is emptied. #}
       <nav class="sidebar-nav sidebar-trash">
         <a class="{% if url == 'trash' %}active{% endif %}" href="{% url 'experiments:trash' %}">
@@ -97,6 +88,7 @@
 <script src="{% static 'js/editor-tools.js' %}"></script>
 <script src="{% static 'js/richtext.js' %}"></script>
 <script src="{% static 'js/table-copy.js' %}"></script>
+<script src="{% static 'js/sidebar-tree.js' %}"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

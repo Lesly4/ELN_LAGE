@@ -140,13 +140,14 @@ class ExperimentViewTests(TestCase):
 
 
 class LayoutTests(TestCase):
-    def test_sidebar_lists_recent_experiments_and_status_cards_count(self):
+    def test_sidebar_tree_and_status_cards_count(self):
         user = User.objects.create_user("jo", password="pw-test-123")
         self.client.force_login(user)
         Experiment.objects.create(project=default_project(), title="Done one", status="completed", responsible=user, created_by=user)
         Experiment.objects.create(project=default_project(), title="Running", status="in_progress", responsible=user, created_by=user)
         response = self.client.get(reverse("experiments:list"))
-        self.assertEqual(len(response.context["sidebar_recent"]), 2)
+        [project] = response.context["sidebar_projects"]
+        self.assertEqual(len(project.sidebar_experiments), 2)
         cards = {value: count for value, label, count in response.context["status_cards"]}
         self.assertEqual(cards["completed"], 1)
         self.assertEqual(cards["in_progress"], 1)
@@ -480,7 +481,7 @@ class TrashTests(TestCase):
         self.assertFalse(Experiment.objects.exists())
         list_page = self.client.get(reverse("experiments:list"))
         self.assertEqual(list(list_page.context["experiment_list"]), [])
-        self.assertEqual(list(list_page.context["sidebar_recent"]), [])
+        self.assertEqual([e for p in list_page.context["sidebar_projects"] for e in p.sidebar_experiments], [])
         self.assertEqual(list_page.context["trash_count"], 1)
         pk = self.experiment.pk
         for url in [reverse("experiments:detail", args=[pk]),

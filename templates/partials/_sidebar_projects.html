@@ -1,0 +1,45 @@
+{% comment %}
+Project tree of the left sidebar (data: context processor sidebar_projects).
+Each project is a folder that opens to show its experiments. The folder of the
+page you are on is open; others remember whether you opened them (sidebar-tree.js).
+{% endcomment %}
+{% if sidebar_projects %}
+<div class="sidebar-section d-flex align-items-center">Projects
+  <a class="ms-auto sidebar-section-link" href="{% url 'projects:create' %}" title="New project"><i class="bi bi-plus-lg"></i></a>
+</div>
+<div class="tree-filter">
+  <i class="bi bi-search"></i>
+  <input type="search" id="tree-filter" placeholder="Filter projects and experiments" autocomplete="off" aria-label="Filter projects and experiments">
+</div>
+<nav class="project-tree" id="project-tree">
+  {% for p in sidebar_projects %}
+  <div class="tree-project{% if p.pk == project.pk or p.pk == experiment.project_id %} is-current{% endif %}" data-project="{{ p.pk }}">
+    <div class="tree-row">
+      <button type="button" class="tree-toggle" aria-expanded="{% if p.pk == project.pk or p.pk == experiment.project_id %}true{% else %}false{% endif %}"
+              aria-controls="tree-{{ p.pk }}" title="Show or hide the experiments"><i class="bi bi-chevron-right"></i></button>
+      <a class="tree-project-link{% if p.pk == project.pk and not experiment %} active{% endif %}" href="{{ p.get_absolute_url }}" title="{{ p.identifier }} · {{ p.title }}">
+        <i class="bi bi-folder2{% if p.pk == project.pk or p.pk == experiment.project_id %}-open{% endif %}"></i>
+        <span class="tree-exp-text"><span class="tree-exp-id">{{ p.identifier }}</span><span class="tree-label">{{ p.title }}</span></span>
+        <span class="tree-count">{{ p.sidebar_experiments|length }}</span>
+      </a>
+    </div>
+    <ul class="tree-children" id="tree-{{ p.pk }}" {% if not p.pk == project.pk and not p.pk == experiment.project_id %}hidden{% endif %}>
+      {% for e in p.sidebar_experiments %}
+      <li{% if forloop.counter > 8 %} class="tree-more" hidden{% endif %}>
+        <a class="tree-exp{% if experiment.pk == e.pk %} active{% endif %}" href="{{ e.get_absolute_url }}" title="{{ e.identifier }} · {{ e.title }} ({{ e.get_status_display }})">
+          <span class="dot status-dot-{{ e.status }}"></span>
+          <span class="tree-exp-text"><span class="tree-exp-id">{{ e.identifier }}</span><span class="tree-label">{{ e.title }}</span></span>
+        </a>
+      </li>
+      {% empty %}
+      <li class="tree-empty"><a href="{% url 'experiments:create' %}?project={{ p.pk }}"><i class="bi bi-plus"></i> Add an experiment</a></li>
+      {% endfor %}
+      {% if p.sidebar_experiments|length > 8 %}
+      <li class="tree-all"><a href="{{ p.get_absolute_url }}">All {{ p.sidebar_experiments|length }} experiments <i class="bi bi-arrow-right"></i></a></li>
+      {% endif %}
+    </ul>
+  </div>
+  {% endfor %}
+  <p class="tree-nomatch" hidden>Nothing matches.</p>
+</nav>
+{% endif %}

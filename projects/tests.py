@@ -118,3 +118,31 @@ class ProjectTests(TestCase):
         self.client.logout()
         response = self.client.get(reverse("projects:list"))
         self.assertEqual(response.status_code, 302)
+
+
+class SidebarTreeTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("tree", password="pw-test-123")
+        self.client.force_login(self.user)
+        self.a = Project.objects.create(identifier="A", title="Alpha", responsible=self.user, created_by=self.user)
+        self.b = Project.objects.create(identifier="B", title="Beta", responsible=self.user, created_by=self.user)
+        Project.objects.create(identifier="Z", title="Old", status=Project.Status.ARCHIVED,
+                               responsible=self.user, created_by=self.user)
+        self.exp = Experiment.objects.create(project=self.a, identifier="A-1", title="First run",
+                                             responsible=self.user, created_by=self.user)
+
+    def test_tree_groups_experiments_by_project_and_hides_archived(self):
+        page = self.client.get(reverse("projects:list"))
+        tree = {p.identifier: [e.identifier for e in p.sidebar_experiments] for p in page.context["sidebar_projects"]}
+        self.assertEqual(tree, {"A": ["A-1"], "B": []})
+
+    def test_current_project_is_open_and_experiment_highlighted(self):
+        html = self.client.get(self.exp.get_absolute_url()).content.decode()
+        self.assertIn(f'<ul class="tree-children" id="tree-{self.a.pk}" >', html)  # open (no "hidden")
+        self.assertIn(f'id="tree-{self.b.pk}" hidden', html)  # other project closed
+        self.assertIn('class="tree-exp active"', html)
+
+    def test_trashed_experiments_are_not_in_the_tree(self):
+        self.exp.move_to_trash(self.user)
+        page = self.client.get(reverse("projects:list"))
+        self.assertEqual([e for p in page.context["sidebar_projects"] for e in p.sidebar_experiments], [])
