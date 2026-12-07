@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Link not valid{% endblock %}
+{% block public_content %}
+<div class="row justify-content-center mt-5"><div class="col-md-7 col-lg-5">
+  <div class="eln-card p-4 text-center">
+    <span class="login-logo"><i class="bi bi-exclamation-triangle"></i></span>
+    <h1 class="h4 mt-2">This link is not valid</h1>
+    <p class="text-muted">It was already used, it expired, or it was copied incompletely.
+      If your account is active, just log in. Otherwise sign up again with the same email.</p>
+    <a class="btn btn-primary" href="{% url 'login' %}">Log in</a>
+    {% if signup_enabled %}<a class="btn btn-outline-secondary" href="{% url 'signup' %}">Sign up</a>{% endif %}
+  </div>
+</div></div>
+{% endblock %}

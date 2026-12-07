@@ -2,16 +2,19 @@
 create / edit / delete."""
 
 from django.contrib import messages
+from django.contrib.auth import get_user_model
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.core.mail import send_mail
 from django.db.models import Count, Max, Q
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.views import View
 from django.views.generic import CreateView, DetailView, ListView, UpdateView
 
 from experiments.models import Experiment
 
 from .forms import MemberAddForm, ProjectForm
-from .models import Project, ProjectMembership
+from .models import Project, ProjectInvitation, ProjectMembership
 from .permissions import RANK, ProjectAccessMixin, Role, projects_for
 
 
@@ -181,10 +184,11 @@ class ProjectMembersView(LoginRequiredMixin, ProjectAccessMixin, View):
             form = MemberAddForm(request.POST, project=project)
             if not form.is_valid():
                 return self.render(project, form, status=400)
-            membership = form.save(commit=False)
-            membership.project, membership.added_by = project, request.user
-            membership.save()
-            messages.success(request, f"{membership.user} added as {membership.get_role_display().lower()}.")
+            return self.add_by_email(project, form.cleaned_data["email"], form.cleaned_data["role"])
+        if action == "cancel_invitation":
+            invitation = get_object_or_404(ProjectInvitation, project=project, pk=request.POST.get("invitation"))
+            invitation.delete()
+            messages.success(request, f"Invitation for {invitation.email} cancelled.")
             return redirect("projects:members", pk=project.pk)
 
         membership = get_object_or_404(ProjectMembership, project=project, pk=request.POST.get("membership"))
@@ -210,10 +214,46 @@ class ProjectMembersView(LoginRequiredMixin, ProjectAccessMixin, View):
                     return redirect("projects:list")  # you removed yourself: the project is gone from your view
         return redirect("projects:members", pk=project.pk)
 
+    def add_by_email(self, project, email, role):
+        """Existing account -> member now. Unknown email -> invitation that waits for sign-up."""
+        request = self.request
+        role_label = ProjectMembership.Role(role).label.lower()
+        accounts = list(get_user_model().objects.filter(email__iexact=email, is_active=True)[:2])
+        if len(accounts) > 1:
+            messages.error(request, f"Several accounts use {email}. Ask an administrator to fix this first.")
+        elif accounts:
+            ProjectMembership.objects.create(project=project, user=accounts[0], role=role, added_by=request.user)
+            ProjectInvitation.objects.filter(project=project, email=email).delete()
+            messages.success(request, f"{accounts[0]} ({email}) added as {role_label}.")
+        else:
+            ProjectInvitation.objects.update_or_create(project=project, email=email,
+                                                       defaults={"role": role, "invited_by": request.user})
+            sent = send_invitation_email(request, project, email, role_label)
+            messages.info(request, f"Nobody has an account with {email} yet. They are invited as {role_label}: "
+                                   "as soon as they sign up with this address, they join the project. "
+                                   + ("We emailed them a sign-up link." if sent else
+                                      "The invitation email could not be sent; send them the sign-up link yourself."))
+        return redirect("projects:members", pk=project.pk)
+
     def render(self, project, form, status=200):
         return render(self.request, self.template_name, {
             "project": project,
             "form": form,
             "memberships": project.memberships.select_related("user", "added_by").order_by("-role", "user__username"),
+            "invitations": project.invitations.select_related("invited_by").order_by("email"),
             "roles": ProjectMembership.Role.choices,
         }, status=status)
+
+
+def send_invitation_email(request, project, email, role_label):
+    """Tell the invited person where to sign up. Returns False if sending failed."""
+    signup_url = request.build_absolute_uri(reverse("signup"))
+    body = (f"{request.user} invited you to the project \"{project.title}\" ({project.identifier}) "
+            f"in the electronic lab notebook, as {role_label}.\n\n"
+            f"Create your account with this email address ({email}) here:\n{signup_url}\n\n"
+            "You will see the project as soon as your email address is confirmed.")
+    try:
+        send_mail(f"Invitation to {project.identifier}", body, None, [email])
+    except Exception:  # noqa: BLE001 - a mail server problem must not break adding a member
+        return False
+    return True

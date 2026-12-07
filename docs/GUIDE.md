@@ -888,3 +888,60 @@ User accounts are still created by an administrator; there is no sign-up page.
 
 **Tests:** `PermissionTests` in `projects/tests.py` checks every page with four
 people (owner, editor, viewer, outsider). 104 tests in total.
+
+## Step 25. Adding people by email, and self sign-up
+
+**Why:** at first, owners could only pick people who already had an account,
+and on a fresh install nobody else has one. A first fix let administrators
+create accounts for others, but that is not how modern tools work. Now:
+
+1. **Owners add people by email + role** (Members page). If an account with
+   that email exists, the person joins at once. If not, an *invitation* is
+   stored (`ProjectInvitation`) and an email with the sign-up link is sent.
+2. **Anyone can create their own account** from the login page
+   ("Create an account", `/accounts/signup/`).
+3. **The email address must be confirmed.** The account stays inactive
+   (`is_active=False`) until the person opens the link we email them. Only
+   then are their invitations turned into memberships (`accept_invitations`).
+
+**Why confirm the email?** Invitations are matched on the address. Without
+proof that you own it, anybody could sign up as `colleague@lab.org` and get
+the colleague's projects. The link carries a token from Django's
+`default_token_generator`: it works once and stops working when the account
+changes (it is computed from the password hash, last login and email).
+
+**Files:**
+- `projects/models.py` – `ProjectInvitation` (email stored in lower case,
+  one per project and email) and `accept_invitations(user)`. Migration 0004.
+- `projects/forms.py` – `MemberAddForm` now has `email` and `role`.
+- `projects/views.py` – `ProjectMembersView.add_by_email`, action
+  `cancel_invitation`, `send_invitation_email` (a mail-server error does
+  not break the page).
+- `accounts/forms.py` (`SignUpForm`), `accounts/views.py` (`SignUpView`,
+  `ActivateView`), `accounts/urls.py`, `accounts/context_processors.py`.
+- Templates: `registration/signup.html`, `signup_done.html`,
+  `activation_invalid.html`; link on `login.html`.
+- `config/settings.py` – `ELN_ALLOW_SIGNUP` (env, default on). Set
+  `ELN_ALLOW_SIGNUP=0` on a server where only administrators create accounts.
+
+**In development** there is no mail server: Django prints emails in the
+terminal running `runserver`. The "check your inbox" page also shows the
+confirmation link, but only when `DEBUG` is on and the console backend is used.
+On a real server set `EMAIL_HOST` etc. (see Step 19).
+
+**Small details worth knowing:**
+- Email comparison ignores case (`email__iexact`).
+- An unconfirmed sign-up is replaced if someone signs up again with the same
+  email, so nobody can "reserve" another person's address.
+- People still log in with their **username** (Django's default). Logging in
+  with the email is possible later with a custom authentication backend.
+- Your own account needs an email address too, so others can add you:
+  set it in Admin site > Users if it is empty.
+- The key icon at the bottom of the sidebar opens "Change my password".
+
+**Try it yourself:** as owner, add `someone@example.org` as Viewer. Log out,
+click "Create an account", sign up with that address, open the confirmation
+link (printed in the terminal), and check that the project appears.
+
+**Tests:** `AddByEmailTests`, `SignUpTests`, `PasswordChangeTests` in
+`projects/tests.py`. 115 tests in total.

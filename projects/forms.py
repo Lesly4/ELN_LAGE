@@ -3,7 +3,6 @@ from django import forms
 from experiments.forms import BootstrapMixin
 from experiments.identifiers import clean_free_identifier
 
-from django.contrib.auth import get_user_model
 
 from .models import Project, ProjectMembership
 
@@ -48,21 +47,24 @@ class ProjectForm(BootstrapMixin, forms.ModelForm):
         return cleaned
 
 
-class MemberAddForm(BootstrapMixin, forms.ModelForm):
-    """Add a person to a project. Only active accounts that are not members yet are offered."""
+class MemberAddForm(BootstrapMixin, forms.Form):
+    """Add a person by email address and choose their role.
 
-    class Meta:
-        model = ProjectMembership
-        fields = ["user", "role"]
-        help_texts = {"role": "Viewer: reads only. Editor: also writes. Owner: also manages the project and its members."}
+    The view decides what happens: an existing account joins at once,
+    an unknown address gets an invitation that waits for sign-up.
+    """
+
+    email = forms.EmailField(label="Email address",
+                             help_text="The address they use (or will use) for their ELN account.")
+    role = forms.ChoiceField(choices=ProjectMembership.Role.choices, initial=ProjectMembership.Role.EDITOR,
+                             help_text="Viewer: reads only. Editor: also writes. Owner: also manages the project and its members.")
 
     def __init__(self, *args, project=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.project = project
-        members = project.memberships.values_list("user_id", flat=True)
-        self.fields["user"].queryset = get_user_model().objects.filter(is_active=True).exclude(pk__in=members).order_by("username")
-        self.fields["user"].label = "Person"
-        self.fields["user"].label_from_instance = lambda u: (f"{u.get_full_name()} ({u.username})" if u.get_full_name() else u.username)
 
-    def validate_unique(self):
-        pass  # the user list already excludes members; the database constraint is the last guard
+    def clean_email(self):
+        email = self.cleaned_data["email"].strip().lower()
+        if self.project.memberships.filter(user__email__iexact=email).exists():
+            raise forms.ValidationError("This person is already a member of the project.")
+        return email

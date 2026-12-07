@@ -43,20 +43,43 @@
       </table>
       </div>
     </div>
+    {% if invitations %}
+    <div class="eln-card mt-4">
+      <div class="eln-card-header"><span><i class="bi bi-envelope me-2"></i>Invited, waiting for sign-up</span></div>
+      <div class="table-responsive">
+      <table class="table eln-table align-middle mb-0">
+        <thead><tr><th>Email</th><th style="width: 14rem">Role</th><th style="width: 12rem">Invited</th><th class="text-end" style="width: 7rem"></th></tr></thead>
+        <tbody>
+        {% for inv in invitations %}
+          <tr>
+            <td><div class="fw-medium">{{ inv.email }}</div><div class="small text-muted">No account yet</div></td>
+            <td><span class="role-badge role-{{ inv.role }}">{{ inv.get_role_display }}</span></td>
+            <td class="small text-muted">{{ inv.invited_at|date:"Y-m-d" }}{% if inv.invited_by %}<br>by {{ inv.invited_by }}{% endif %}</td>
+            <td class="text-end">
+              <form method="post" class="d-inline">{% csrf_token %}
+                <input type="hidden" name="action" value="cancel_invitation"><input type="hidden" name="invitation" value="{{ inv.pk }}">
+                <button class="btn btn-sm btn-outline-secondary" title="Cancel the invitation"><i class="bi bi-x-lg"></i></button>
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+    </div>
+    {% endif %}
   </div>
 
   <div class="col-lg-4">
     <div class="eln-card mb-3">
       <div class="eln-card-header"><span><i class="bi bi-person-plus me-2"></i>Add a person</span></div>
-      <form method="post" class="p-3">{% csrf_token %}
+      <form method="post" class="p-3" novalidate>{% csrf_token %}
         <input type="hidden" name="action" value="add">
-        {% if form.fields.user.queryset.exists %}
-          {% include "field.html" with field=form.user %}
-          {% include "field.html" with field=form.role %}
-          <button class="btn btn-primary"><i class="bi bi-person-plus"></i> Add</button>
-        {% else %}
-          <p class="small text-muted mb-0">Everyone with an account is already a member. New accounts are created by an administrator.</p>
-        {% endif %}
+        {% include "field.html" with field=form.email %}
+        {% include "field.html" with field=form.role %}
+        <button class="btn btn-primary"><i class="bi bi-person-plus"></i> Add</button>
+        <p class="small text-muted mt-3 mb-0">If nobody has an account with this email yet, they get an invitation.
+          They join automatically once they <a href="{% url 'signup' %}">create an account</a> with that address.</p>
       </form>
     </div>
     <div class="eln-card">

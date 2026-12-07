@@ -72,6 +72,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "experiments.context_processors.sidebar",
+                "accounts.context_processors.signup",
             ],
         },
     },
@@ -180,6 +181,10 @@ AUTH_USER_MODEL = "accounts.User"
 LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "experiments:list"
 LOGOUT_REDIRECT_URL = "login"
+
+# Self sign-up from the login page (with email confirmation). Set
+# ELN_ALLOW_SIGNUP=0 on a server where only administrators create accounts.
+ELN_ALLOW_SIGNUP = os.environ.get("ELN_ALLOW_SIGNUP", "1") == "1"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 

@@ -1,13 +1,15 @@
 import datetime
+import re
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.core import mail
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from experiments.models import Experiment
 
 from .forms import ProjectForm
-from .models import Project, ProjectMembership
+from .models import Project, ProjectInvitation, ProjectMembership
 
 User = get_user_model()
 
@@ -177,7 +179,7 @@ class PermissionTests(TestCase):
     def setUp(self):
         make = User.objects.create_user
         self.owner, self.editor = make("olga", password="pw-test-123"), make("ed", password="pw-test-123")
-        self.viewer, self.outsider = make("vic", password="pw-test-123"), make("out", password="pw-test-123")
+        self.viewer, self.outsider = make("vic", password="pw-test-123"), make("out", email="out@lab.org", password="pw-test-123")
         self.client.force_login(self.owner)
         self.client.post(reverse("projects:create"), {"identifier": "SECRET", "title": "Secret project",
                                                       "status": "active", "responsible": self.owner.pk,
@@ -277,7 +279,7 @@ class PermissionTests(TestCase):
 
     def test_owner_manages_members(self):
         url = reverse("projects:members", args=[self.project.pk])
-        self.client.post(url, {"action": "add", "user": self.outsider.pk, "role": "viewer"})
+        self.client.post(url, {"action": "add", "email": self.outsider.email, "role": "viewer"})
         self.assertEqual(ProjectMembership.objects.get(project=self.project, user=self.outsider).role, "viewer")
         m = ProjectMembership.objects.get(project=self.project, user=self.outsider)
         self.client.post(url, {"action": "role", "membership": m.pk, "role": "editor"})
@@ -319,3 +321,104 @@ class PermissionTests(TestCase):
         self.assertEqual(self.client.post(reverse("experiments:trash_restore", args=[self.exp.pk])).status_code, 404)
         self.client.post(reverse("experiments:trash_empty"))
         self.assertTrue(Experiment.all_objects.filter(pk=self.exp.pk).exists())
+
+
+class AddByEmailTests(TestCase):
+    """Owners add people by email; unknown emails become invitations that wait for sign-up."""
+
+    def setUp(self):
+        self.owner = User.objects.create_user("olga", email="olga@lab.org", password="pw-test-123")
+        self.marta = User.objects.create_user("marta", email="Marta@Lab.org", password="pw-test-123")
+        self.client.force_login(self.owner)
+        self.client.post(reverse("projects:create"), {"identifier": "P1", "title": "P", "status": "active",
+                                                      "responsible": self.owner.pk, "start_date": "2026-03-01"})
+        self.project = Project.objects.get()
+        self.url = reverse("projects:members", args=[self.project.pk])
+
+    def test_existing_account_joins_at_once_case_insensitive(self):
+        self.client.post(self.url, {"action": "add", "email": "marta@lab.ORG", "role": "viewer"})
+        self.assertEqual(ProjectMembership.objects.get(project=self.project, user=self.marta).role, "viewer")
+        self.assertFalse(ProjectInvitation.objects.exists())
+
+    def test_already_member_is_refused(self):
+        response = self.client.post(self.url, {"action": "add", "email": "OLGA@lab.org", "role": "viewer"})
+        self.assertContains(response, "already a member", status_code=400)
+
+    def test_unknown_email_creates_invitation_and_sends_email(self):
+        self.client.post(self.url, {"action": "add", "email": "Nora@Lab.org", "role": "editor"})
+        invitation = ProjectInvitation.objects.get()
+        self.assertEqual((invitation.email, invitation.role), ("nora@lab.org", "editor"))
+        self.assertEqual(mail.outbox[0].to, ["nora@lab.org"])
+        self.assertIn("/accounts/signup/", mail.outbox[0].body)
+        self.assertContains(self.client.get(self.url), "nora@lab.org")
+        self.client.post(self.url, {"action": "cancel_invitation", "invitation": invitation.pk})
+        self.assertFalse(ProjectInvitation.objects.exists())
+
+    def test_non_owner_cannot_add(self):
+        ProjectMembership.objects.create(project=self.project, user=self.marta, role="editor")
+        self.client.force_login(self.marta)
+        response = self.client.post(self.url, {"action": "add", "email": "x@lab.org", "role": "owner"})
+        self.assertEqual(response.status_code, 403)
+
+
+class SignUpTests(TestCase):
+    def data(self, **extra):
+        values = {"first_name": "Nora", "last_name": "Bee", "email": "Nora@Lab.org", "username": "nora",
+                  "password1": "Lab-notebook-2026", "password2": "Lab-notebook-2026"}
+        values.update(extra)
+        return values
+
+    def activation_url(self):
+        return re.search(r"http://testserver(/accounts/activate/\S+/)", mail.outbox[-1].body).group(1)
+
+    def test_login_page_links_to_signup(self):
+        self.assertContains(self.client.get(reverse("login")), reverse("signup"))
+
+    def test_signup_confirm_and_join_invited_project(self):
+        owner = User.objects.create_user("olga", password="pw-test-123")
+        project = Project.objects.create(identifier="P1", title="P", responsible=owner, created_by=owner)
+        ProjectInvitation.objects.create(project=project, email="nora@lab.org", role="viewer")
+        self.client.post(reverse("signup"), self.data())
+        nora = User.objects.get(username="nora")
+        self.assertFalse(nora.is_active)  # cannot log in before confirming the email
+        self.assertFalse(self.client.login(username="nora", password="Lab-notebook-2026"))
+        response = self.client.get(self.activation_url())
+        self.assertRedirects(response, reverse("projects:list"))
+        nora.refresh_from_db()
+        self.assertTrue(nora.is_active)
+        self.assertEqual(ProjectMembership.objects.get(project=project, user=nora).role, "viewer")
+        self.assertFalse(ProjectInvitation.objects.exists())
+        self.assertContains(self.client.get(reverse("projects:list")), "P1")
+
+    def test_activation_link_works_only_once(self):
+        self.client.post(reverse("signup"), self.data())
+        url = self.activation_url()
+        self.client.get(url)
+        self.client.logout()
+        self.assertEqual(self.client.get(url).status_code, 400)
+
+    def test_email_already_used_and_weak_password(self):
+        User.objects.create_user("old", email="nora@lab.org", password="pw-test-123")
+        self.assertContains(self.client.post(reverse("signup"), self.data()), "already exists", status_code=400)
+        response = self.client.post(reverse("signup"), self.data(email="n2@lab.org", password1="123", password2="123"))
+        self.assertEqual(response.status_code, 400)
+
+    def test_unconfirmed_signup_does_not_block_the_real_owner(self):
+        self.client.post(reverse("signup"), self.data(username="squatter"))
+        self.client.post(reverse("signup"), self.data())
+        self.assertEqual(list(User.objects.values_list("username", flat=True)), ["nora"])
+
+    @override_settings(ELN_ALLOW_SIGNUP=False)
+    def test_signup_can_be_disabled(self):
+        self.assertEqual(self.client.get(reverse("signup")).status_code, 404)
+        self.assertNotContains(self.client.get(reverse("login")), "Create an account")
+
+
+class PasswordChangeTests(TestCase):
+    def test_password_change_page(self):
+        user = User.objects.create_user("olga", password="pw-test-123")
+        self.client.force_login(user)
+        self.assertContains(self.client.get(reverse("password_change")), "Change my password")
+        response = self.client.post(reverse("password_change"), {"old_password": "pw-test-123",
+                                    "new_password1": "Another-pass-2026", "new_password2": "Another-pass-2026"})
+        self.assertRedirects(response, reverse("password_change_done"))

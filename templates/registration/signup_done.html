@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Confirm your email{% endblock %}
+{% block public_content %}
+<div class="row justify-content-center mt-5"><div class="col-md-7 col-lg-5">
+  <div class="eln-card p-4 text-center">
+    <span class="login-logo"><i class="bi bi-envelope-check"></i></span>
+    <h1 class="h4 mt-2">Check your inbox</h1>
+    <p class="text-muted">We sent a confirmation link to <strong>{{ email }}</strong>.
+      Open it to activate your account. Projects you were invited to appear right after.</p>
+    {% if dev_link %}
+    <div class="alert alert-warning small text-start mb-0">
+      <strong>Development mode:</strong> no real email was sent (it is printed in the server terminal).
+      <a href="{{ dev_link }}">Open the confirmation link</a>.
+    </div>
+    {% endif %}
+  </div>
+</div></div>
+{% endblock %}

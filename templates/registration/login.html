@@ -18,6 +18,9 @@
       <input type="hidden" name="next" value="{{ next }}">
       <button class="btn btn-primary w-100">Log in</button>
     </form>
+    {% if signup_enabled %}
+    <p class="small text-muted text-center mt-3 mb-0">No account yet? <a href="{% url 'signup' %}">Create an account</a></p>
+    {% endif %}
   </div>
 </div></div>
 {% endblock %}

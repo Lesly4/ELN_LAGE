@@ -55,9 +55,12 @@
         <div class="lh-sm"><div class="fw-medium">{{ user }}</div><div class="small opacity-75">{{ user.email|default:"Researcher" }}</div></div>
       </div>
       {# Since Django 5, logout must be a POST request (protects against CSRF). #}
-      <form method="post" action="{% url 'logout' %}">{% csrf_token %}
-        <button class="btn btn-sm btn-link text-white-50" title="Log out"><i class="bi bi-box-arrow-right fs-5"></i></button>
-      </form>
+      <div class="d-flex align-items-center">
+        <a class="btn btn-sm btn-link text-white-50 px-1" href="{% url 'password_change' %}" title="Change my password"><i class="bi bi-key fs-5"></i></a>
+        <form method="post" action="{% url 'logout' %}">{% csrf_token %}
+          <button class="btn btn-sm btn-link text-white-50 px-1" title="Log out"><i class="bi bi-box-arrow-right fs-5"></i></button>
+        </form>
+      </div>
     </div>
   </aside>
 
