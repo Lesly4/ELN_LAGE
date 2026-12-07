@@ -55,3 +55,31 @@ class Project(models.Model):
             year = self.start_date.year if self.start_date else timezone.localdate().year
             self.identifier = next_identifier(Project.objects.all(), f"PRJ-{year}-", 3)
         super().save(*args, **kwargs)
+
+
+class ProjectMembership(models.Model):
+    """Who may see or change a project, and with which role.
+
+    viewer: reads everything, changes nothing.
+    editor: also creates and changes experiments, entries, samples, files, equipment.
+    owner:  also edits the project, manages its members, deletes for good.
+    """
+
+    class Role(models.TextChoices):
+        VIEWER = "viewer", "Viewer"
+        EDITOR = "editor", "Editor"
+        OWNER = "owner", "Owner"
+
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="memberships")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="project_memberships")
+    role = models.CharField(max_length=10, choices=Role.choices, default=Role.EDITOR)
+    added_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                 related_name="+", editable=False)
+    added_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["project", "user"], name="one_membership_per_user")]
+        ordering = ["project", "user__username"]
+
+    def __str__(self):
+        return f"{self.user} is {self.role} of {self.project.identifier}"

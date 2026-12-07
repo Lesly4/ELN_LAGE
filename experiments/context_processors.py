@@ -3,6 +3,7 @@
 from django.db.models import Prefetch
 
 from projects.models import Project
+from projects.permissions import Role, projects_for, visible
 
 from .models import Experiment
 
@@ -13,7 +14,7 @@ def sidebar(request):
     return {
         # Project tree of the sidebar: every project that is not archived, with its
         # experiments (most recently changed first). Two SQL queries in total.
-        "sidebar_projects": Project.objects.exclude(status=Project.Status.ARCHIVED)
+        "sidebar_projects": projects_for(request.user).exclude(status=Project.Status.ARCHIVED)
         .only("pk", "identifier", "title", "status")
         .order_by("identifier")
         .prefetch_related(Prefetch(
@@ -22,5 +23,6 @@ def sidebar(request):
             to_attr="sidebar_experiments",
         )),
         # Number of experiments in the trash, shown next to the Trash link.
-        "trash_count": Experiment.all_objects.in_trash().count(),
+        # (only experiments of projects where the user may restore them)
+        "trash_count": visible(Experiment.all_objects.in_trash(), request.user, Role.EDITOR).count(),
     }

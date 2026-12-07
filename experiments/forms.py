@@ -36,9 +36,13 @@ class ExperimentForm(BootstrapMixin, forms.ModelForm):
             "hypothesis": forms.Textarea(attrs={"rows": 2}),
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         project_field = self.fields["project"]
+        if user is not None:
+            # Only projects where this user may create or move experiments (editor or owner).
+            from projects.permissions import Role, projects_for
+            project_field.queryset = projects_for(user, Role.EDITOR)
         project_field.queryset = project_field.queryset.order_by("identifier")
         project_field.label_from_instance = lambda p: f"{p.identifier} · {p.title}"
         project_field.empty_label = "- Choose a project -"

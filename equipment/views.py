@@ -9,6 +9,7 @@ from django.views import View
 from django.views.generic import CreateView, DetailView, ListView, UpdateView
 
 from experiments.models import Experiment
+from projects.permissions import ExperimentAccessMixin, Role, visible
 
 from .forms import EquipmentForm, EquipmentUsageForm, SettingFormSet
 from .models import Equipment, EquipmentUsage
@@ -54,7 +55,8 @@ class EquipmentDetailView(LoginRequiredMixin, DetailView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["usages"] = (
-            self.object.usages.filter(experiment__is_deleted=False)
+            # Only experiments of projects the user belongs to.
+            visible(self.object.usages.filter(experiment__is_deleted=False), self.request.user, path="experiment__project")
             .select_related("experiment").prefetch_related("settings").order_by("-experiment__start_date")
         )
         return context
@@ -118,8 +120,10 @@ class EquipmentDeleteView(LoginRequiredMixin, View):
 # ---------------------------------------------------------------------------
 
 
-class UsageFormMixin(LoginRequiredMixin):
+class UsageFormMixin(LoginRequiredMixin, ExperimentAccessMixin):
     """Shows the usage form and the settings formset together, and saves both."""
+
+    required_role = Role.EDITOR
 
     template_name = "equipment/usage_form.html"
 
@@ -174,7 +178,8 @@ class UsageUpdateView(UsageFormMixin, View):
         return super().dispatch(request, *args, **kwargs)
 
 
-class UsageDeleteView(LoginRequiredMixin, View):
+class UsageDeleteView(LoginRequiredMixin, ExperimentAccessMixin, View):
+    required_role = Role.EDITOR
     template_name = "experiments/confirm_delete.html"
 
     def dispatch(self, request, *args, **kwargs):

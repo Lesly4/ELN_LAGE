@@ -3,7 +3,9 @@ from django import forms
 from experiments.forms import BootstrapMixin
 from experiments.identifiers import clean_free_identifier
 
-from .models import Project
+from django.contrib.auth import get_user_model
+
+from .models import Project, ProjectMembership
 
 
 class ProjectForm(BootstrapMixin, forms.ModelForm):
@@ -44,3 +46,23 @@ class ProjectForm(BootstrapMixin, forms.ModelForm):
         if start and end and end < start:
             self.add_error("end_date", "The end date cannot be before the start date.")
         return cleaned
+
+
+class MemberAddForm(BootstrapMixin, forms.ModelForm):
+    """Add a person to a project. Only active accounts that are not members yet are offered."""
+
+    class Meta:
+        model = ProjectMembership
+        fields = ["user", "role"]
+        help_texts = {"role": "Viewer: reads only. Editor: also writes. Owner: also manages the project and its members."}
+
+    def __init__(self, *args, project=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.project = project
+        members = project.memberships.values_list("user_id", flat=True)
+        self.fields["user"].queryset = get_user_model().objects.filter(is_active=True).exclude(pk__in=members).order_by("username")
+        self.fields["user"].label = "Person"
+        self.fields["user"].label_from_instance = lambda u: (f"{u.get_full_name()} ({u.username})" if u.get_full_name() else u.username)
+
+    def validate_unique(self):
+        pass  # the user list already excludes members; the database constraint is the last guard

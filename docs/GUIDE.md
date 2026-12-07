@@ -834,3 +834,57 @@ open project on each page. That is fine for a lab with a few hundred experiments
 With thousands, it should load folders on demand.
 
 **Tests:** `SidebarTreeTests` in `projects/tests.py` (95 tests in total).
+
+## Step 24. Project members and permissions
+
+Goal: before deployment, people should only see the projects they work on, and
+not everyone should be able to change everything.
+
+**Roles** (model `projects.ProjectMembership`: project, user, role, added_by, added_at;
+one membership per person and project):
+
+| Role | Can do |
+|---|---|
+| Viewer | read the project and its experiments, download files, export PDF/JSON |
+| Editor | everything a viewer can, plus create/change experiments, entries, samples, files and equipment used; move to trash and restore |
+| Owner | everything an editor can, plus edit or delete the project, manage members, delete trashed experiments for good |
+
+A Django **superuser** counts as owner of every project, so an administrator can
+always repair access. Whoever creates a project becomes its owner, and so does
+its responsible person. A project always keeps at least one owner: the last owner
+cannot be removed or demoted.
+
+**Existing data** (migration `projects/0003_initial_members`): the creator and the
+responsible person of each project become owners. People who created or are
+responsible for one of its experiments become editors. Everyone else must be added
+on the project's **Members** page (people icon on the project page).
+
+**How it is enforced (the important design idea): one place decides.**
+`projects/permissions.py` holds the rules. Views only declare what they need:
+
+```python
+class EntryDeleteView(LoginRequiredMixin, ExperimentAccessMixin, View):
+    required_role = Role.EDITOR
+```
+
+- `ExperimentAccessMixin` / `ProjectAccessMixin` read `<pk>` from the URL, find
+  the project, and stop the request before the view runs.
+- `visible(queryset, user, min_role)` filters lists: all experiments, projects,
+  sidebar tree, trash, the equipment page's list of experiments.
+- `projects_for(user, Role.EDITOR)` limits the Project choices in the experiment
+  form, so nobody can create or move an experiment into a project they cannot write to.
+
+**404 or 403?** A person who is not a member gets **404 Not found**, as if the
+experiment did not exist: outsiders do not even learn that it exists. A member
+whose role is too low gets **403 Forbidden**. The templates also hide the buttons
+a viewer cannot use, and show a "Read only" badge. The server check is the real
+protection; hiding buttons is only for comfort.
+
+**Trash:** you see trashed experiments of projects where you are editor or owner.
+"Empty trash" deletes only those of projects you own.
+
+**Not covered yet:** the equipment catalogue is shared by the whole lab (by design).
+User accounts are still created by an administrator; there is no sign-up page.
+
+**Tests:** `PermissionTests` in `projects/tests.py` checks every page with four
+people (owner, editor, viewer, outsider). 104 tests in total.

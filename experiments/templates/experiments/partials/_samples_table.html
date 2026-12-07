@@ -11,10 +11,10 @@
             <td>{{ sample.condition|default:"–" }}</td>
             <td class="small text-muted">{{ sample.description|default:"" }}</td>
             <td class="text-center">{{ sample.entry_count }}</td>
-            <td class="text-end text-nowrap entry-actions">
+            <td class="text-end text-nowrap entry-actions">{% if can_edit %}
               <a href="{% url 'experiments:sample_update' experiment.pk sample.pk %}" title="Edit"><i class="bi bi-pencil"></i></a>
               <a href="{% url 'experiments:sample_delete' experiment.pk sample.pk %}" title="Delete" class="text-danger"><i class="bi bi-trash"></i></a>
-            </td>
+            {% endif %}</td>
           </tr>
         {% endfor %}
         </tbody>

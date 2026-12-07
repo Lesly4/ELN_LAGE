@@ -9,18 +9,21 @@
     <div class="d-flex align-items-center gap-2 mb-1">
       <i class="bi bi-folder2-open text-primary"></i>
       <span class="eln-id">{{ project.identifier }}</span>
-      <a class="id-edit" href="{% url 'projects:update' project.pk %}?focus=identifier" title="Change the identifier"><i class="bi bi-pencil"></i></a>
+      {% if is_owner %}<a class="id-edit" href="{% url 'projects:update' project.pk %}?focus=identifier" title="Change the identifier"><i class="bi bi-pencil"></i></a>{% endif %}
       <span class="status-pill status-{{ project.status }}"><i class="bi {{ project.status|status_icon }}"></i>{{ project.get_status_display }}</span>
     </div>
     <h1>{{ project.title }}</h1>
     {% if project.description %}<p class="page-subtitle">{{ project.description|linebreaksbr }}</p>{% endif %}
   </div>
   <div class="page-actions">
-    <a class="btn btn-primary" href="{% url 'experiments:create' %}?project={{ project.pk }}"><i class="bi bi-plus-lg"></i> New experiment</a>
+    {% if can_edit %}<a class="btn btn-primary" href="{% url 'experiments:create' %}?project={{ project.pk }}"><i class="bi bi-plus-lg"></i> New experiment</a>{% endif %}
+    {% if is_owner %}
     <div class="btn-group">
+      <a class="btn btn-outline-secondary" href="{% url 'projects:members' project.pk %}" title="Members and permissions"><i class="bi bi-people"></i></a>
       <a class="btn btn-outline-secondary" href="{% url 'projects:update' project.pk %}" title="Edit project"><i class="bi bi-pencil"></i></a>
       <a class="btn btn-outline-danger" href="{% url 'projects:delete' project.pk %}" title="Delete project"><i class="bi bi-trash3"></i></a>
     </div>
+    {% endif %}
   </div>
 </header>
 
@@ -78,7 +81,7 @@
       <div class="empty-state"><i class="bi bi-journal-plus"></i>
         {% if q or current_status %}<p>No experiment matches these filters.</p>
         {% else %}<p>This project has no experiments yet.</p>
-        <a class="btn btn-primary btn-sm" href="{% url 'experiments:create' %}?project={{ project.pk }}">Create the first experiment</a>{% endif %}
+        {% if can_edit %}<a class="btn btn-primary btn-sm" href="{% url 'experiments:create' %}?project={{ project.pk }}">Create the first experiment</a>{% endif %}{% endif %}
       </div>
       {% endif %}
     </div>
@@ -95,6 +98,20 @@
         <dt>Created</dt><dd>{{ project.created_at|date:"Y-m-d H:i" }} · {{ project.created_by }}</dd>
         <dt>Last modified</dt><dd class="mb-0">{{ project.updated_at|date:"Y-m-d H:i" }}</dd>
       </dl>
+    </div>
+    <div class="eln-card mb-3">
+      <div class="eln-card-header d-flex justify-content-between align-items-center">
+        <span>Members <span class="tab-count">{{ memberships|length }}</span></span>
+        {% if is_owner %}<a class="small" href="{% url 'projects:members' project.pk %}">Manage</a>{% endif %}
+      </div>
+      <ul class="member-list">
+        {% for m in memberships %}
+        <li><span class="avatar avatar-sm">{{ m.user.username|first|upper }}</span>
+          <span class="text-truncate">{{ m.user.get_full_name|default:m.user.username }}{% if m.user == user %} <span class="text-muted">(you)</span>{% endif %}</span>
+          <span class="role-badge role-{{ m.role }}">{{ m.get_role_display }}</span></li>
+        {% endfor %}
+      </ul>
+      <div class="px-3 pb-2 small text-muted">Your role: <b>{{ my_role|capfirst }}</b>{% if user.is_superuser %} (administrator){% endif %}</div>
     </div>
     {% if project.aims %}
     <div class="eln-card">

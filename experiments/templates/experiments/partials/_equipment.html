@@ -11,10 +11,10 @@
           {% if u.equipment.software %} · {{ u.equipment.software }} {{ u.effective_software_version }}{% endif %}
         </div>
       </div>
-      <div class="entry-actions text-nowrap">
+      {% if can_edit %}<div class="entry-actions text-nowrap">
         <a href="{% url 'equipment:usage_update' experiment.pk u.pk %}" title="Edit settings"><i class="bi bi-pencil"></i></a>
         <a href="{% url 'equipment:usage_delete' experiment.pk u.pk %}" title="Remove from experiment" class="text-danger"><i class="bi bi-trash"></i></a>
-      </div>
+      </div>{% endif %}
     </div>
     {% if u.purpose or u.entry %}
     <div class="small mt-2">
@@ -34,6 +34,6 @@
   {% endfor %}
 {% else %}
   <div class="empty-state"><i class="bi bi-cpu"></i><p>No equipment recorded yet.</p>
-    <a class="btn btn-primary btn-sm" href="{% url 'equipment:usage_create' experiment.pk %}"><i class="bi bi-plus-lg"></i> Add the equipment used</a>
+{% if can_edit %}<a class="btn btn-primary btn-sm" href="{% url 'equipment:usage_create' experiment.pk %}"><i class="bi bi-plus-lg"></i> Add the equipment used</a>{% endif %}
   </div>
 {% endif %}

@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Members of {{ project.identifier }}{% endblock %}
+{% block breadcrumbs %}<a href="{% url 'projects:list' %}">Projects</a><i class="bi bi-chevron-right mx-2"></i><a href="{{ project.get_absolute_url }}">{{ project.identifier }}</a><i class="bi bi-chevron-right mx-2"></i>Members{% endblock %}
+
+{% block content %}
+<header class="page-header">
+  <div class="page-header-main">
+    <h1><i class="bi bi-people me-2"></i>Members of {{ project.identifier }}</h1>
+    <p class="page-subtitle">Only members see this project and its experiments. Choose what each person may do.</p>
+  </div>
+</header>
+
+<div class="row g-4">
+  <div class="col-lg-8">
+    <div class="eln-card">
+      <div class="table-responsive">
+      <table class="table eln-table align-middle">
+        <thead><tr><th>Person</th><th style="width: 14rem">Role</th><th style="width: 12rem">Added</th><th class="text-end" style="width: 7rem"></th></tr></thead>
+        <tbody>
+        {% for m in memberships %}
+          <tr>
+            <td><div class="fw-medium">{{ m.user.get_full_name|default:m.user.username }}{% if m.user == user %} <span class="text-muted small">(you)</span>{% endif %}</div>
+              <div class="small text-muted">{{ m.user.username }}{% if m.user.email %} · {{ m.user.email }}{% endif %}</div></td>
+            <td>
+              <form method="post" class="d-flex gap-1">{% csrf_token %}
+                <input type="hidden" name="action" value="role"><input type="hidden" name="membership" value="{{ m.pk }}">
+                <select name="role" class="form-select form-select-sm" onchange="this.form.submit()" aria-label="Role of {{ m.user }}">
+                  {% for value, label in roles %}<option value="{{ value }}" {% if m.role == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                </select>
+                <noscript><button class="btn btn-sm btn-outline-secondary">Save</button></noscript>
+              </form>
+            </td>
+            <td class="small text-muted">{{ m.added_at|date:"Y-m-d" }}{% if m.added_by %}<br>by {{ m.added_by }}{% endif %}</td>
+            <td class="text-end">
+              <form method="post" class="d-inline">{% csrf_token %}
+                <input type="hidden" name="action" value="remove"><input type="hidden" name="membership" value="{{ m.pk }}">
+                <button class="btn btn-sm btn-outline-danger" title="Remove from the project"><i class="bi bi-person-dash"></i></button>
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="eln-card mb-3">
+      <div class="eln-card-header"><span><i class="bi bi-person-plus me-2"></i>Add a person</span></div>
+      <form method="post" class="p-3">{% csrf_token %}
+        <input type="hidden" name="action" value="add">
+        {% if form.fields.user.queryset.exists %}
+          {% include "field.html" with field=form.user %}
+          {% include "field.html" with field=form.role %}
+          <button class="btn btn-primary"><i class="bi bi-person-plus"></i> Add</button>
+        {% else %}
+          <p class="small text-muted mb-0">Everyone with an account is already a member. New accounts are created by an administrator.</p>
+        {% endif %}
+      </form>
+    </div>
+    <div class="eln-card">
+      <div class="eln-card-header">What each role can do</div>
+      <dl class="kv p-3 mb-0 small">
+        <dt>Viewer</dt><dd>Reads the project and its experiments, downloads files, exports PDF/JSON.</dd>
+        <dt>Editor</dt><dd>Also creates and changes experiments, entries, samples, files and equipment; moves to and restores from the trash.</dd>
+        <dt>Owner</dt><dd class="mb-0">Also edits or deletes the project, manages members, deletes trashed experiments for good. A project always keeps at least one owner.</dd>
+      </dl>
+    </div>
+  </div>
+</div>
+{% endblock %}

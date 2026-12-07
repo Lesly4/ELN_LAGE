@@ -1,16 +1,16 @@
 {% extends "base.html" %}
 {% block title %}Trash{% endblock %}
-{% block breadcrumbs %}<a href="{% url 'experiments:list' %}">Experiments</a><i class="bi bi-chevron-right mx-2"></i><span>Trash</span>{% endblock %}
+{% block breadcrumbs %}<a href="{% url 'projects:list' %}">Projects</a><i class="bi bi-chevron-right mx-2"></i><span>Trash</span>{% endblock %}
 
 {% block content %}
 <header class="page-header">
   <div class="page-header-main">
     <h1><i class="bi bi-trash3 me-2"></i>Trash</h1>
-    <p class="page-subtitle">Experiments moved to the trash are hidden from the notebook. They stay here, and can be restored, until the trash is emptied.</p>
+    <p class="page-subtitle">Experiments moved to the trash are hidden from the notebook. They stay here, and can be restored, until the trash is emptied. Editors can restore; only project owners can delete for good.</p>
   </div>
   <div class="page-actions">
-    {% if experiments %}
-      <a class="btn btn-outline-danger" href="{% url 'experiments:trash_empty' %}"><i class="bi bi-trash3"></i> Empty trash</a>
+    {% if owned_project_ids %}
+      <a class="btn btn-outline-danger" href="{% url 'experiments:trash_empty' %}" title="Deletes the trashed experiments of the projects you own"><i class="bi bi-trash3"></i> Empty trash</a>
     {% endif %}
   </div>
 </header>
@@ -20,7 +20,7 @@
   <div class="table-responsive">
   <table class="table eln-table align-middle">
     <thead><tr>
-      <th style="width: 9rem">ID</th><th>Title</th><th>Responsible</th>
+      <th style="width: 9rem">ID</th><th>Title</th><th>Project</th><th>Responsible</th>
       <th class="text-center" style="width: 5rem">Entries</th><th class="text-center" style="width: 5rem">Files</th>
       <th style="width: 11rem">Moved to trash</th><th class="text-end" style="width: 15rem"></th>
     </tr></thead>
@@ -29,6 +29,7 @@
       <tr>
         <td><span class="eln-id">{{ experiment.identifier }}</span></td>
         <td class="fw-medium">{{ experiment.title }}</td>
+        <td><span class="project-link"><i class="bi bi-folder2-open me-1"></i>{{ experiment.project.identifier }}</span></td>
         <td>{{ experiment.responsible }}</td>
         <td class="text-center">{{ experiment.entry_count }}</td>
         <td class="text-center">{{ experiment.file_count }}</td>
@@ -38,7 +39,7 @@
           <form method="post" action="{% url 'experiments:trash_restore' experiment.pk %}" class="d-inline">{% csrf_token %}
             <button class="btn btn-sm btn-outline-primary"><i class="bi bi-arrow-counterclockwise"></i> Restore</button>
           </form>
-          <a class="btn btn-sm btn-outline-danger" href="{% url 'experiments:trash_delete' experiment.pk %}"><i class="bi bi-x-lg"></i> Delete permanently</a>
+          {% if experiment.project_id in owned_project_ids %}<a class="btn btn-sm btn-outline-danger" href="{% url 'experiments:trash_delete' experiment.pk %}"><i class="bi bi-x-lg"></i> Delete permanently</a>{% endif %}
         </td>
       </tr>
     {% endfor %}

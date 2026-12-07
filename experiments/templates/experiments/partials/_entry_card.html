@@ -8,10 +8,10 @@
       <span class="d-flex align-items-center gap-2"><span><i class="bi bi-person"></i> {{ entry.author }}</span>
         <span title="When the entry was typed in the ELN"><i class="bi bi-keyboard"></i> {{ entry.recorded_at|date:"Y-m-d H:i" }}</span>
         {% if entry.last_edited_at %}<a class="badge text-bg-light text-decoration-none" data-bs-toggle="collapse" href="#history-{{ entry.pk }}" title="Show previous versions"><i class="bi bi-clock-history"></i> edited {{ entry.revisions.all|length }}×</a>{% endif %}
-        <span class="entry-actions">
+        {% if can_edit %}<span class="entry-actions">
           <a href="{% url 'experiments:entry_update' experiment.pk entry.pk %}" title="Edit"><i class="bi bi-pencil"></i></a>
           <a href="{% url 'experiments:entry_delete' experiment.pk entry.pk %}" title="Delete" class="text-danger"><i class="bi bi-trash"></i></a>
-        </span></span>
+        </span>{% endif %}</span>
     </div>
     {% if entry.amends %}<div class="amend-note amends"><i class="bi bi-arrow-return-left"></i> Amends the entry of <a href="#entry-{{ entry.amends.pk }}">{{ entry.amends.occurred_at|date:"Y-m-d H:i" }}</a>{% if entry.amends.is_deleted %} (since deleted){% endif %}</div>{% endif %}
     <div class="entry-content rich-content ql-snow"><div class="ql-editor">{{ entry.content|rich }}</div></div>

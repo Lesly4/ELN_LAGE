@@ -19,7 +19,7 @@ from django.views import View
 from PIL import Image as PILImage
 from django.views.generic import CreateView, DetailView, FormView, ListView, UpdateView
 
-from projects.models import Project
+from projects.permissions import ExperimentAccessMixin, Role, projects_for, visible
 
 from .export import experiment_to_dict, experiment_to_pdf
 from .forms import AttachmentEditForm, AttachmentUploadForm, DeleteForm, EntryEditForm, EntryForm, ExperimentForm, SampleForm
@@ -33,8 +33,7 @@ class ExperimentListView(LoginRequiredMixin, ListView):
 
     def get_queryset(self):
         qs = (
-            super()
-            .get_queryset()
+            visible(super().get_queryset(), self.request.user)  # only projects the user belongs to
             .select_related("responsible", "project")
             .order_by("-start_date", "-created_at")
             # Count related rows in the same SQL query (shown in the table).
@@ -61,7 +60,8 @@ class ExperimentListView(LoginRequiredMixin, ListView):
         context = super().get_context_data(**kwargs)
         context["statuses"] = Experiment.Status.choices
         # Number of experiments per status, for the summary cards at the top.
-        by_status = dict(Experiment.objects.order_by().values_list("status").annotate(n=Count("id")))
+        by_status = dict(visible(Experiment.objects, self.request.user).order_by()
+                         .values_list("status").annotate(n=Count("id", distinct=True)))
         context["status_cards"] = [
             (value, label, by_status.get(value, 0)) for value, label in Experiment.Status.choices
         ]
@@ -71,12 +71,13 @@ class ExperimentListView(LoginRequiredMixin, ListView):
         return context
 
 
-class ExperimentDetailView(LoginRequiredMixin, DetailView):
+class ExperimentDetailView(LoginRequiredMixin, ExperimentAccessMixin, DetailView):
     model = Experiment
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         experiment = self.object
+        context["can_edit"] = self.project_role in (Role.EDITOR, Role.OWNER)
         context["entries"] = (
             experiment.entries.active()
             .select_related("author", "amends")
@@ -120,7 +121,12 @@ class ExperimentCreateView(LoginRequiredMixin, CreateView):
 
     def chosen_project(self):
         pk = self.request.GET.get("project", "")
-        return Project.objects.filter(pk=pk).first() if pk.isdigit() else None
+        return projects_for(self.request.user, Role.EDITOR).filter(pk=pk).first() if pk.isdigit() else None
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["user"] = self.request.user  # the form offers only projects the user can write to
+        return kwargs
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -132,9 +138,15 @@ class ExperimentCreateView(LoginRequiredMixin, CreateView):
         return super().form_valid(form)
 
 
-class ExperimentUpdateView(LoginRequiredMixin, UpdateView):
+class ExperimentUpdateView(LoginRequiredMixin, ExperimentAccessMixin, UpdateView):
     model = Experiment
     form_class = ExperimentForm
+    required_role = Role.EDITOR
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["user"] = self.request.user  # it can only be moved to projects the user can write to
+        return kwargs
 
     def get_form(self, form_class=None):
         form = super().get_form(form_class)
@@ -144,8 +156,10 @@ class ExperimentUpdateView(LoginRequiredMixin, UpdateView):
         return form
 
 
-class ExperimentChildCreateView(LoginRequiredMixin, CreateView):
+class ExperimentChildCreateView(LoginRequiredMixin, ExperimentAccessMixin, CreateView):
     """Shared logic for objects created inside an experiment (entry, sample)."""
+
+    required_role = Role.EDITOR
 
     def dispatch(self, request, *args, **kwargs):
         self.experiment = get_object_or_404(Experiment, pk=kwargs["pk"])
@@ -190,7 +204,7 @@ class SampleCreateView(ExperimentChildCreateView):
         return super().form_valid(form)
 
 
-class ExperimentExportView(LoginRequiredMixin, View):
+class ExperimentExportView(LoginRequiredMixin, ExperimentAccessMixin, View):
     """Download one experiment as JSON or PDF: /<pk>/export/json/ or /pdf/."""
 
     def get(self, request, pk, fmt):
@@ -216,8 +230,10 @@ class ExperimentExportView(LoginRequiredMixin, View):
 # ---------------------------------------------------------------------------
 
 
-class ExperimentChildMixin(LoginRequiredMixin):
+class ExperimentChildMixin(LoginRequiredMixin, ExperimentAccessMixin):
     """For objects that belong to an experiment: /<pk>/<thing>/<child_pk>/..."""
+
+    required_role = Role.EDITOR
 
     def get_queryset(self):
         # Restricting to this experiment means a wrong URL gives 404, not someone else's data.
@@ -260,7 +276,8 @@ class EntryUpdateView(ExperimentChildMixin, UpdateView):
         return f"{self.object.experiment.get_absolute_url()}#entry-{self.object.pk}"
 
 
-class EntryDeleteView(LoginRequiredMixin, View):
+class EntryDeleteView(LoginRequiredMixin, ExperimentAccessMixin, View):
+    required_role = Role.EDITOR
     """Soft delete: the entry is hidden but stays in the database."""
 
     template_name = "experiments/confirm_delete.html"
@@ -306,7 +323,8 @@ class SampleUpdateView(ExperimentChildMixin, UpdateView):
         return f"{self.object.experiment.get_absolute_url()}#samples"
 
 
-class SampleDeleteView(LoginRequiredMixin, View):
+class SampleDeleteView(LoginRequiredMixin, ExperimentAccessMixin, View):
+    required_role = Role.EDITOR
     """Samples are deleted for real; entries that mentioned them are kept."""
 
     template_name = "experiments/confirm_delete.html"
@@ -340,7 +358,8 @@ class SampleDeleteView(LoginRequiredMixin, View):
 # ---------------------------------------------------------------------------
 
 
-class AttachmentUploadView(LoginRequiredMixin, FormView):
+class AttachmentUploadView(LoginRequiredMixin, ExperimentAccessMixin, FormView):
+    required_role = Role.EDITOR
     form_class = AttachmentUploadForm
     template_name = "experiments/attachment_form.html"
 
@@ -376,7 +395,8 @@ class AttachmentUploadView(LoginRequiredMixin, FormView):
         return redirect(f"{self.experiment.get_absolute_url()}#files")
 
 
-class EntryImageUploadView(LoginRequiredMixin, View):
+class EntryImageUploadView(LoginRequiredMixin, ExperimentAccessMixin, View):
+    required_role = Role.EDITOR
     """Called by the editor's image button (JavaScript). Saves the image as a file
     of the experiment (so it has a checksum and appears in the Files tab) and
     returns the address to show it inside the entry."""
@@ -407,7 +427,7 @@ class EntryImageUploadView(LoginRequiredMixin, View):
         return JsonResponse({"url": url, "name": attachment.original_name})
 
 
-class AttachmentDownloadView(LoginRequiredMixin, View):
+class AttachmentDownloadView(LoginRequiredMixin, ExperimentAccessMixin, View):
     """Send a file only to logged-in users. ?inline=1 displays safe images in the page."""
 
     def get(self, request, pk, child_pk):
@@ -425,7 +445,8 @@ class AttachmentDownloadView(LoginRequiredMixin, View):
         )
 
 
-class AttachmentDeleteView(LoginRequiredMixin, View):
+class AttachmentDeleteView(LoginRequiredMixin, ExperimentAccessMixin, View):
+    required_role = Role.EDITOR
     template_name = "experiments/confirm_delete.html"
 
     def dispatch(self, request, *args, **kwargs):
@@ -496,7 +517,8 @@ def delete_permanently(experiments):
     return len(experiments)
 
 
-class ExperimentMoveToTrashView(LoginRequiredMixin, View):
+class ExperimentMoveToTrashView(LoginRequiredMixin, ExperimentAccessMixin, View):
+    required_role = Role.EDITOR
     template_name = "experiments/confirm_trash.html"
 
     def dispatch(self, request, *args, **kwargs):
@@ -518,8 +540,9 @@ class TrashListView(LoginRequiredMixin, ListView):
 
     def get_queryset(self):
         return (
-            Experiment.all_objects.in_trash()
-            .select_related("deleted_by", "responsible")
+            # Only experiments of projects where the user may restore them (editor or owner).
+            visible(Experiment.all_objects.in_trash(), self.request.user, Role.EDITOR)
+            .select_related("deleted_by", "responsible", "project")
             .annotate(
                 entry_count=Count("entries", distinct=True),
                 file_count=Count("attachments", distinct=True),
@@ -527,8 +550,17 @@ class TrashListView(LoginRequiredMixin, ListView):
             .order_by("-deleted_at")
         )
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        # Projects where this user may delete for good (owner).
+        owned = set(projects_for(self.request.user, Role.OWNER).values_list("pk", flat=True))
+        context["owned_project_ids"] = {e.project_id for e in context["experiments"] if e.project_id in owned}
+        return context
 
-class TrashedExperimentMixin(LoginRequiredMixin):
+
+class TrashedExperimentMixin(LoginRequiredMixin, ExperimentAccessMixin):
+    required_role = Role.EDITOR  # restore; deleting for good needs owner (below)
+
     def dispatch(self, request, *args, **kwargs):
         self.experiment = get_object_or_404(Experiment.all_objects.in_trash(), pk=kwargs["pk"])
         return super().dispatch(request, *args, **kwargs)
@@ -543,6 +575,7 @@ class ExperimentRestoreView(TrashedExperimentMixin, View):
 
 class ExperimentDeletePermanentlyView(TrashedExperimentMixin, View):
     template_name = "experiments/confirm_trash.html"
+    required_role = Role.OWNER
 
     def get(self, request, *args, **kwargs):
         return render(request, self.template_name, {"experiment": self.experiment, "permanent": True})
@@ -555,15 +588,21 @@ class ExperimentDeletePermanentlyView(TrashedExperimentMixin, View):
 
 
 class EmptyTrashView(LoginRequiredMixin, View):
+    """Empties the trash of the projects the user owns; other projects' trash stays."""
+
     template_name = "experiments/confirm_trash.html"
 
+    @staticmethod
+    def deletable(request):
+        return visible(Experiment.all_objects.in_trash(), request.user, Role.OWNER)
+
     def get(self, request, *args, **kwargs):
-        experiments = Experiment.all_objects.in_trash().order_by("identifier")
+        experiments = self.deletable(request).order_by("identifier")
         if not experiments:
             return redirect("experiments:trash")
         return render(request, self.template_name, {"experiments": experiments, "empty_trash": True})
 
     def post(self, request, *args, **kwargs):
-        n = delete_permanently(Experiment.all_objects.in_trash())
+        n = delete_permanently(self.deletable(request))
         messages.success(request, f"Trash emptied: {n} experiment{'s' if n != 1 else ''} deleted permanently.")
         return redirect("experiments:trash")
