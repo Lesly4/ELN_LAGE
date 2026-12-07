@@ -230,3 +230,77 @@ body { background: var(--eln-bg); color: #1d2430; font-size: .95rem; }
                   border: 1px solid var(--eln-border); opacity: 0; transition: opacity .15s; }
 .table-copy-wrap:hover .table-copy-btn, .table-copy-btn:focus { opacity: 1; }
 .eln-table-cut .ql-table-tooltip-hover i { font-size: 15px; color: #515151; }
+.editor-table-actions { position: absolute; z-index: 15; display: flex; gap: .25rem; }
+.editor-table-actions .btn { font-size: .75rem; padding: .1rem .45rem; border: 1px solid var(--eln-border); box-shadow: 0 .1rem .3rem rgba(0,0,0,.08); }
+
+/* ---- Word-processor tools of the entry editor (editor-tools.js) ---- */
+.ql-toolbar.ql-snow { display: flex; flex-wrap: wrap; align-items: center; row-gap: .15rem; }
+.ql-toolbar.ql-snow .ql-formats { margin-right: 10px; display: inline-flex; align-items: center; }
+.ql-toolbar.ql-snow button .bi { font-size: 15px; line-height: 1; color: #444; }
+.ql-toolbar.ql-snow button:hover .bi, .ql-toolbar.ql-snow button.ql-active .bi { color: #06c; }
+.ql-toolbar.ql-snow button.ql-active { background: #e3edf7; border-radius: 3px; }
+.tool-char { font-size: 15px; font-weight: 600; line-height: 18px; color: #444; }
+.ql-toolbar.ql-snow button:hover .tool-char, .ql-toolbar.ql-snow button.ql-active .tool-char { color: #06c; }
+
+/* Fonts: classes stored in the entry (ql-font-arial...), labels in the list. */
+.ql-font-arial { font-family: Arial, Helvetica, sans-serif; }
+.ql-font-times-new-roman { font-family: "Times New Roman", Times, serif; }
+.ql-font-georgia { font-family: Georgia, serif; }
+.ql-font-verdana { font-family: Verdana, Geneva, sans-serif; }
+.ql-font-trebuchet-ms { font-family: "Trebuchet MS", sans-serif; }
+.ql-font-courier-new { font-family: "Courier New", Courier, monospace; }
+.ql-snow .ql-picker.ql-font { width: 132px; }
+.ql-snow .ql-picker.ql-font .ql-picker-label[data-value="arial"]::before, .ql-snow .ql-picker.ql-font .ql-picker-item[data-value="arial"]::before { content: "Arial"; font-family: Arial, sans-serif; }
+.ql-snow .ql-picker.ql-font .ql-picker-label[data-value="times-new-roman"]::before, .ql-snow .ql-picker.ql-font .ql-picker-item[data-value="times-new-roman"]::before { content: "Times New Roman"; font-family: "Times New Roman", serif; }
+.ql-snow .ql-picker.ql-font .ql-picker-label[data-value="georgia"]::before, .ql-snow .ql-picker.ql-font .ql-picker-item[data-value="georgia"]::before { content: "Georgia"; font-family: Georgia, serif; }
+.ql-snow .ql-picker.ql-font .ql-picker-label[data-value="verdana"]::before, .ql-snow .ql-picker.ql-font .ql-picker-item[data-value="verdana"]::before { content: "Verdana"; font-family: Verdana, sans-serif; }
+.ql-snow .ql-picker.ql-font .ql-picker-label[data-value="trebuchet-ms"]::before, .ql-snow .ql-picker.ql-font .ql-picker-item[data-value="trebuchet-ms"]::before { content: "Trebuchet MS"; font-family: "Trebuchet MS", sans-serif; }
+.ql-snow .ql-picker.ql-font .ql-picker-label[data-value="courier-new"]::before, .ql-snow .ql-picker.ql-font .ql-picker-item[data-value="courier-new"]::before { content: "Courier New"; font-family: "Courier New", monospace; }
+
+/* Sizes in points. The old small/large/huge stay valid but are not offered. */
+.ql-size-8pt { font-size: 8pt; } .ql-size-9pt { font-size: 9pt; } .ql-size-10pt { font-size: 10pt; }
+.ql-size-11pt { font-size: 11pt; } .ql-size-14pt { font-size: 14pt; } .ql-size-16pt { font-size: 16pt; }
+.ql-size-18pt { font-size: 18pt; } .ql-size-20pt { font-size: 20pt; } .ql-size-24pt { font-size: 24pt; }
+.ql-size-28pt { font-size: 28pt; } .ql-size-36pt { font-size: 36pt; }
+.ql-snow .ql-picker.ql-size { width: 70px; }
+.ql-snow .ql-picker.ql-size .ql-picker-label::before, .ql-snow .ql-picker.ql-size .ql-picker-item::before { content: "12pt"; font-size: 14px !important; }
+.ql-snow .ql-picker.ql-size .ql-picker-label[data-value$="pt"]::before,
+.ql-snow .ql-picker.ql-size .ql-picker-item[data-value$="pt"]::before { content: attr(data-value); }
+.ql-snow .ql-picker.ql-size .ql-picker-item[data-value="small"],
+.ql-snow .ql-picker.ql-size .ql-picker-item[data-value="large"],
+.ql-snow .ql-picker.ql-size .ql-picker-item[data-value="huge"] { display: none; }
+.ql-snow .ql-picker.ql-size .ql-picker-options { max-height: 260px; overflow-y: auto; }
+
+/* Line spacing list. */
+.ql-snow .ql-picker.ql-lineheight { width: 62px; }
+.ql-snow .ql-picker.ql-lineheight .ql-picker-label::before, .ql-snow .ql-picker.ql-lineheight .ql-picker-item::before { content: "1.0"; }
+.ql-snow .ql-picker.ql-lineheight .ql-picker-label[data-value]::before,
+.ql-snow .ql-picker.ql-lineheight .ql-picker-item[data-value]::before { content: attr(data-value); }
+.ql-snow .ql-picker.ql-lineheight .ql-picker-label { padding-left: 22px; }
+.ql-snow .ql-picker.ql-lineheight .ql-picker-label::after { content: "\2195"; position: absolute; left: 6px; top: 1px; font-size: 14px; }
+
+/* Paragraph style list: show "Normal" for plain text. */
+.ql-snow .ql-picker.ql-header { width: 98px; }
+
+/* Formatting marks: a pilcrow at the end of each paragraph. */
+.ql-editor.show-marks p::after, .ql-editor.show-marks h1::after, .ql-editor.show-marks h2::after,
+.ql-editor.show-marks h3::after, .ql-editor.show-marks li::after { content: "¶"; color: #9aa7b6; margin-left: 2px; }
+.ql-editor.show-marks td p::after { content: "↵"; }
+
+/* Message line, find & replace panel, special characters. */
+.editor-notice { font-size: .82rem; background: #fff8e1; color: #6b5200; border: 1px solid #dee2e6; border-top: 0; padding: .25rem .6rem; }
+.find-panel { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; padding: .4rem .5rem;
+              background: #f4f6f9; border: 1px solid #dee2e6; border-top: 0; }
+.find-panel input[type=search], .find-panel input[type=text] { width: 11rem; }
+.find-panel .btn-close { margin-left: auto; }
+.special-chars { position: absolute; top: 100%; right: .5rem; z-index: 30; display: grid; grid-template-columns: repeat(16, 1.9rem);
+                 gap: 2px; padding: .35rem; background: #fff; border: 1px solid #c9d0d8; border-radius: .35rem;
+                 box-shadow: 0 4px 14px rgba(20,50,74,.18); }
+.ql-toolbar.ql-snow .special-chars button { width: 1.9rem; height: 1.9rem; float: none; padding: 0; font-size: 1rem;
+                 border: 1px solid transparent; border-radius: .25rem; }
+.ql-toolbar.ql-snow .special-chars button:hover { background: #e3edf7; border-color: #9cc0e0; }
+
+/* Images inside entries. */
+.rich-content .ql-editor img, .richtext-editor .ql-editor img { max-width: 100%; height: auto; border-radius: .25rem; }
+.rich-content .ql-editor h1 { font-size: 1.5rem; } .rich-content .ql-editor h2 { font-size: 1.3rem; }
+.rich-content .ql-editor h3 { font-size: 1.12rem; }

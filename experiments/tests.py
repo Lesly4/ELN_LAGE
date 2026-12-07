@@ -593,3 +593,111 @@ class AdvancedTableTests(TestCase):
         spans = [cmd for cmd in table._spanCmds]
         self.assertIn(("SPAN", (1, 1), (1, 2)), spans)
         self.assertEqual(table._cellvalues[2][0].text, "S2")
+
+
+# ---- Word-processor tools of the entry editor (Step 20) ----
+EDITOR_MEDIA = tempfile.mkdtemp()
+
+
+def real_png():
+    """A small valid PNG (the image upload checks the content with Pillow)."""
+    import io
+
+    from PIL import Image as PILImage
+    buffer = io.BytesIO()
+    PILImage.new("RGB", (4, 3), "steelblue").save(buffer, "PNG")
+    return buffer.getvalue()
+
+
+class EditorToolsSanitizerTests(TestCase):
+    def test_new_formats_are_kept(self):
+        html = ('<h2>Day 1</h2><p style="line-height: 1.5"><span class="ql-font-arial ql-size-14pt">x</span>'
+                'H<sub>2</sub>O cm<sup>2</sup> <a href="https://example.org" target="_blank">doc</a></p>'
+                '<ol><li data-list="unchecked"><span class="ql-ui"></span>to do</li></ol>')
+        clean = sanitize(html)
+        for kept in ("<h2>", "line-height:1.5", "ql-font-arial", "ql-size-14pt", "<sub>2</sub>",
+                     "<sup>2</sup>", 'href="https://example.org"', "noopener", 'data-list="unchecked"'):
+            self.assertIn(kept, clean)
+
+    def test_unknown_font_and_dangerous_links_are_removed(self):
+        clean = sanitize('<p><span class="ql-font-evil">x</span><a href="javascript:alert(1)">y</a></p>')
+        self.assertNotIn("ql-font-evil", clean)
+        self.assertNotIn("javascript", clean)
+
+    def test_only_images_of_the_eln_are_allowed(self):
+        self.assertIn('src="/3/files/7/?inline=1"', sanitize('<p><img src="/3/files/7/?inline=1" alt="a"></p>'))
+        for bad in ("https://tracker.example/x.png", "data:image/png;base64,AAAA", "/3/files/7/"):
+            self.assertNotIn("<img", sanitize(f'<p><img src="{bad}"></p>'))
+
+    def test_plain_text_shows_checklist_heading_and_image(self):
+        text = to_text('<h1>Title</h1><ol><li data-list="checked"><span class="ql-ui"></span>done</li>'
+                       '<li data-list="unchecked"><span class="ql-ui"></span>open</li></ol>'
+                       '<p><img src="/1/files/2/?inline=1" alt="gel.png"></p>')
+        self.assertIn("Title", text)
+        self.assertIn("[x] done", text)
+        self.assertIn("[ ] open", text)
+        self.assertIn("[image: gel.png]", text)
+
+    def test_entry_with_only_an_image_is_not_empty(self):
+        from .richtext import is_empty
+        self.assertFalse(is_empty('<p><img src="/1/files/2/?inline=1"></p>'))
+        self.assertTrue(is_empty("<p><br></p>"))
+
+
+@override_settings(MEDIA_ROOT=EDITOR_MEDIA, ELN_MAX_UPLOAD_MB=1)
+class EntryImageUploadTests(TestCase):
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(EDITOR_MEDIA, ignore_errors=True)
+        super().tearDownClass()
+
+    def setUp(self):
+        self.user = User.objects.create_user("ida", password="pw-test-123")
+        self.client.force_login(self.user)
+        self.experiment = Experiment.objects.create(title="Img", responsible=self.user, created_by=self.user)
+        self.url = reverse("experiments:entry_image_upload", args=[self.experiment.pk])
+
+    def test_image_is_stored_as_experiment_file(self):
+        response = self.client.post(self.url, {"image": SimpleUploadedFile("cell.png", real_png(), content_type="image/png")})
+        self.assertEqual(response.status_code, 200)
+        attachment = Attachment.objects.get()
+        self.assertEqual(attachment.experiment, self.experiment)
+        self.assertEqual(attachment.category, "image")
+        self.assertEqual(response.json()["url"],
+                         reverse("experiments:attachment_download", args=[self.experiment.pk, attachment.pk]) + "?inline=1")
+        # The URL it returns passes the sanitizer, so the image stays in the entry.
+        self.assertIn("<img", sanitize(f'<p><img src="{response.json()["url"]}"></p>'))
+
+    def test_non_image_is_rejected(self):
+        fake = SimpleUploadedFile("cell.png", b"not really a picture", content_type="image/png")
+        response = self.client.post(self.url, {"image": fake})
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(Attachment.objects.exists())
+        response = self.client.post(self.url, {"image": SimpleUploadedFile("a.csv", b"1,2", content_type="text/csv")})
+        self.assertEqual(response.status_code, 400)
+
+    def test_login_required(self):
+        self.client.logout()
+        response = self.client.post(self.url, {"image": SimpleUploadedFile("cell.png", real_png())})
+        self.assertNotEqual(response.status_code, 200)
+        self.assertFalse(Attachment.objects.exists())
+
+    def test_pdf_shows_image_and_formatting(self):
+        self.client.post(self.url, {"image": SimpleUploadedFile("cell.png", real_png(), content_type="image/png")})
+        pk = Attachment.objects.get().pk
+        src = reverse("experiments:attachment_download", args=[self.experiment.pk, pk]) + "?inline=1"
+        Entry.objects.create(experiment=self.experiment, author=self.user,
+                             content=sanitize(f'<h1>Result</h1><p>H<sub>2</sub>O <strong>ok</strong></p><p><img src="{src}"></p>'))
+        from reportlab.lib.styles import getSampleStyleSheet
+        from reportlab.platypus import Image, Paragraph
+
+        from .export import _rich_flowables
+        body = getSampleStyleSheet()["BodyText"]
+        flow = _rich_flowables(self.experiment.entries.get().content, body, body, 400, self.experiment)
+        self.assertTrue(any(isinstance(f, Image) for f in flow))
+        markup = " ".join(f.text for f in flow if isinstance(f, Paragraph))
+        self.assertIn("<sub>2</sub>", markup)
+        self.assertIn("<b>ok</b>", markup)
+        self.assertIn('<font size="15"><b>Result</b></font>', markup)
+        self.assertTrue(self.client.get(reverse("experiments:export", args=[self.experiment.pk, "pdf"]))
+                        .content.startswith(b"%PDF"))

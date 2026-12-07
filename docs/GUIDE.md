@@ -596,7 +596,12 @@ row until you set one.
 **Copy table**. Open any entry of any experiment, put the cursor where the table
 should go, press **Ctrl+V** (Cmd+V on Mac). Header row and merged cells are kept.
 
-**In the editor**, click inside a table to open its menu:
+**In the editor** (new entry, entry edit, and the "New entry" pop-up): hover a
+table, or put the cursor in it, and **Copy table** / **Cut table** buttons
+appear above it, the same as in the notebook. These buttons are placed outside
+the editable area, so they are never saved inside the entry.
+
+The table's own menu (click inside a table) offers the same actions:
 - **Copy table** (two-squares icon) copies the whole table;
 - **Cut table** (scissors) copies it and removes it from this entry;
 - to copy only some cells, select them by dragging and press Ctrl+C or Ctrl+X;
@@ -647,3 +652,52 @@ https on *every* subdomain of the institute's domain, which is not ours to decid
 network in clear text, and browsers disable some features (like the modern
 clipboard API) on insecure pages. Free certificates exist (Let's Encrypt), and
 institutes usually provide one.
+
+## Step 20. Word-processor tools in the entry editor
+
+Goal: give entries the everyday tools of a word processor such as LibreOffice
+Writer, without leaving the browser.
+
+**New toolbar** (defined in `static/js/editor-tools.js`, loaded before `richtext.js`):
+
+| Group | Tools |
+|---|---|
+| Edit | undo, redo, cut, copy, paste, clone formatting (paintbrush) |
+| Check | find and replace (Ctrl+F / Ctrl+H, match case, replace all), spell check on/off, formatting marks (¶) |
+| Text | paragraph style (Normal, Heading 1-3), font (8 families), size in points (8-36 pt), bold, italic, underline, strikethrough, superscript, subscript, font colour, highlighting, clear formatting |
+| Paragraph | align left/centre/right/justify, bulleted, numbered and checklist, indent, line spacing (1.0-3.0), right-to-left text |
+| Insert | quotation, link, image, special characters (µ, °, ±, Greek letters, ², ₂, ⇌...), table |
+| Keys | Ctrl+S saves the entry |
+
+**How it works (the important ideas):**
+
+1. *Quill formats.* Fonts and sizes are stored as CSS classes (`ql-font-arial`,
+   `ql-size-14pt`); line spacing as `style="line-height: 1.5"`. The lists of
+   allowed values exist twice: in `editor-tools.js` (what the editor offers) and in
+   `experiments/richtext.py` (what the server accepts). **Keep them in sync.**
+2. *The server still decides.* The sanitizer (nh3) keeps only known classes,
+   styles and tags; links may only be http, https or mailto, and get
+   `rel="noopener noreferrer"`.
+3. *Images are files of the experiment.* The image button (or pasting / dropping a
+   picture) sends it to `/<pk>/files/entry-image/`. The server checks size, type and
+   that Pillow can read it, stores it as an `Attachment` (with SHA-256, visible in
+   the Files tab) and returns its address. The sanitizer only accepts images from
+   this address pattern, so an entry can never load pictures from another website
+   (that would leak who reads the notebook) and never stores huge base64 pictures
+   inside the text.
+4. *Browser limits (facts):* a web page may *read* the clipboard only on https or
+   localhost and only after the user allows it; elsewhere the Paste button says
+   "press Ctrl+V", which always works. Spell check uses the browser's own
+   dictionary, so the language depends on the browser settings.
+5. *Export.* The PDF now shows headings, bold, italic, underline, strikethrough,
+   sub- and superscript (H₂O, cm²) and the images; the plain text (JSON `content`)
+   shows checklists as `[x]` / `[ ]` and images as `[image: name]`.
+
+**Not included, on purpose:** comments and tracked changes (the entry history
+already records every edit), page breaks, headers/footers, fields and print
+layout (entries are not pages; the PDF export does that), charts and drawing
+shapes (better as attached files from the analysis software). My suggestion, not
+a rule: add them only if experimentalists ask for them.
+
+**Tests:** `EditorToolsSanitizerTests` and `EntryImageUploadTests` in
+`experiments/tests.py` (74 tests in total).

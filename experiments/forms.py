@@ -1,5 +1,6 @@
 from django import forms
 from django.conf import settings
+from django.urls import reverse
 
 from .models import Attachment, Entry, Experiment, Sample
 from .richtext import is_empty, sanitize
@@ -78,6 +79,10 @@ class EntryForm(BootstrapMixin, forms.ModelForm):
         # An entry cannot amend itself or a deleted entry.
         self.fields["amends"].queryset = experiment.entries.active().exclude(pk=self.instance.pk)
         self.fields["amends"].required = False
+        # Where the editor's image button sends pictures (see richtext.js).
+        self.fields["content"].widget.attrs["data-image-upload-url"] = reverse(
+            "experiments:entry_image_upload", args=[experiment.pk]
+        )
 
     def clean_content(self):
         # Never trust HTML from the browser: keep only what the toolbar can produce.

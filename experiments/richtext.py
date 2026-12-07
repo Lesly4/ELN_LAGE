@@ -12,8 +12,16 @@ from html.parser import HTMLParser
 
 import nh3
 
+# Fonts and sizes offered by the toolbar. They are stored as CSS classes
+# (ql-font-arial, ql-size-14pt). KEEP IN SYNC with static/js/richtext.js and
+# static/css/eln.css. "small/large/huge" are kept so older entries still work.
+FONTS = ["serif", "monospace", "arial", "times-new-roman", "georgia", "verdana", "trebuchet-ms", "courier-new"]
+SIZES = ["8pt", "9pt", "10pt", "11pt", "14pt", "16pt", "18pt", "20pt", "24pt", "28pt", "36pt",
+         "small", "large", "huge"]
+
 ALLOWED_TAGS = {
     "p", "br", "strong", "b", "em", "i", "u", "s", "span", "ol", "ul", "li", "blockquote",
+    "h1", "h2", "h3", "sub", "sup", "a", "img",
     # Tables (quill-table-better plugin): header rows, merged cells, column widths.
     "table", "colgroup", "col", "thead", "tbody", "tr", "td", "th",
 }
@@ -22,32 +30,39 @@ CELL_ATTRIBUTES = {"data-row", "colspan", "rowspan", "width", "height"}
 # (ALLOWED_CLASSES, ALLOWED_STYLES).
 ALLOWED_ATTRIBUTES = {
     "*": {"style"},
-    "li": {"data-list"},
+    "li": {"data-list"},  # ordered, bullet, checked, unchecked
     "p": {"data-cell"},  # which cell a paragraph belongs to (several lines per cell)
+    "a": {"href", "target"},
+    "img": {"src", "alt", "width", "height"},  # src is checked in _filter_attribute
     "table": {"border", "cellspacing"},
     "col": {"width"},
     "tr": {"data-row"},
     "td": CELL_ATTRIBUTES,
     "th": CELL_ATTRIBUTES,
 }
-# Quill expresses fonts, sizes, alignment and indentation with CSS classes.
+# Quill expresses fonts, sizes, alignment, indentation and direction with CSS classes.
 QUILL_CLASSES = {
-    "ql-font-serif", "ql-font-monospace",
-    "ql-size-small", "ql-size-large", "ql-size-huge",
+    *{f"ql-font-{f}" for f in FONTS},
+    *{f"ql-size-{s}" for s in SIZES},
     "ql-align-center", "ql-align-right", "ql-align-justify",
     *{f"ql-indent-{n}" for n in range(1, 9)},
+    "ql-direction-rtl",
     "ql-ui",  # empty <span> where Quill's CSS draws list numbers and bullets
     "ql-table-better", "ql-table-block",  # table and paragraphs inside cells
 }
 ALLOWED_CLASSES = {tag: QUILL_CLASSES for tag in ALLOWED_TAGS}
-# Text colours, plus the table and cell properties of the table menu.
+# Text and highlight colours, line spacing, plus the table and cell properties.
 # No "background" shorthand: it could load an external image with url().
 ALLOWED_STYLES = {
-    "color", "background-color",
+    "color", "background-color", "line-height",
     "width", "height", "padding", "text-align", "vertical-align",
     "border", "border-color", "border-style", "border-width",
     "margin", "margin-left", "margin-right", "float",
 }
+# Images may only come from this ELN's own protected file view, e.g.
+# /12/files/34/?inline=1 . An image from another website could track readers.
+IMAGE_SRC_RE = re.compile(r"^/\d+/files/\d+/\?inline=1$")
+LINK_SCHEMES = {"http", "https", "mailto"}
 
 # The plugin keeps table settings in a <temporary> element inside <table>.
 # It is not valid HTML (the cleaner would move it out of the table) and the
@@ -55,8 +70,17 @@ ALLOWED_STYLES = {
 TEMPORARY_RE = re.compile(r"<temporary\b[^>]*>.*?</temporary>", re.S | re.I)
 
 
+def _filter_attribute(tag, attribute, value):
+    """Extra checks on some attribute values (nh3 calls this for every attribute)."""
+    if tag == "img" and attribute == "src":
+        return value if IMAGE_SRC_RE.match(value) else None
+    if tag == "a" and attribute == "target":
+        return "_blank" if value == "_blank" else None
+    return value
+
+
 def looks_like_html(text):
-    return bool(re.match(r"\s*<(p|ol|ul|blockquote|br|table)[\s>/]", text or ""))
+    return bool(re.match(r"\s*<(p|ol|ul|blockquote|br|table|h1|h2|h3)[\s>/]", text or ""))
 
 
 def sanitize(value):
@@ -66,14 +90,18 @@ def sanitize(value):
         paragraphs = [html.escape(line) or "<br>" for line in value.split("\n")]
         value = "".join(f"<p>{p}</p>" for p in paragraphs)
     value = TEMPORARY_RE.sub("", value)
-    return nh3.clean(
+    cleaned = nh3.clean(
         value,
         tags=ALLOWED_TAGS,
         attributes=ALLOWED_ATTRIBUTES,
         allowed_classes=ALLOWED_CLASSES,
         filter_style_properties=ALLOWED_STYLES,
-        link_rel=None,
+        attribute_filter=_filter_attribute,
+        url_schemes=LINK_SCHEMES,
+        link_rel="noopener noreferrer",  # a linked page cannot control the ELN tab
     )
+    # An image whose src was refused is useless: drop it.
+    return re.sub(r"<img(?![^>]*\bsrc=)[^>]*>", "", cleaned)
 
 
 class _TextExtractor(HTMLParser):
@@ -111,7 +139,7 @@ class _TextExtractor(HTMLParser):
             self.counters[indent] = self.counters.get(indent, 0) + 1
             for deeper in [k for k in self.counters if k > indent]:
                 del self.counters[deeper]  # a sub-list starts again at 1
-            marker = f"{self.counters[indent]}." if kind == "ordered" else "•"
+            marker = {"ordered": f"{self.counters[indent]}.", "checked": "[x]", "unchecked": "[ ]"}.get(kind, "•")
             self.parts.append("\n" + "  " * indent + marker + " ")
         elif tag == "br":
             self.parts.append("\n")
@@ -119,8 +147,10 @@ class _TextExtractor(HTMLParser):
             # A paragraph inside a table cell: lines of one cell are joined with " / ".
             if self.parts and not self.parts[-1].endswith((" | ", "\n")):
                 self.parts.append(" / ")
-        elif tag in ("p", "blockquote"):
+        elif tag in ("p", "blockquote", "h1", "h2", "h3"):
             self.parts.append("\n")
+        elif tag == "img":
+            self.parts.append(f"[image: {attrs.get('alt') or 'image'}]")
 
     def handle_endtag(self, tag):
         if tag == "table":
@@ -140,4 +170,5 @@ def to_text(value):
 
 
 def is_empty(value):
-    return not to_text(value).strip()
+    """True when there is no text, no image and no table."""
+    return not to_text(value).strip() and not re.search(r"<(img|table)\b", value or "")

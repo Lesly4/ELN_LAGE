@@ -18,6 +18,7 @@ urlpatterns = [
     path("<int:pk>/entries/new/", views.EntryCreateView.as_view(), name="entry_create"),
     path("<int:pk>/entries/<int:child_pk>/edit/", views.EntryUpdateView.as_view(), name="entry_update"),
     path("<int:pk>/entries/<int:child_pk>/delete/", views.EntryDeleteView.as_view(), name="entry_delete"),
+    path("<int:pk>/files/entry-image/", views.EntryImageUploadView.as_view(), name="entry_image_upload"),
     path("<int:pk>/files/upload/", views.AttachmentUploadView.as_view(), name="attachment_upload"),
     path("<int:pk>/files/<int:child_pk>/", views.AttachmentDownloadView.as_view(), name="attachment_download"),
     path("<int:pk>/files/<int:child_pk>/edit/", views.AttachmentUpdateView.as_view(), name="attachment_update"),

@@ -14,7 +14,8 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import cm
-from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.lib.utils import ImageReader
+from reportlab.platypus import Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from .richtext import sanitize, to_text
 
@@ -221,16 +222,89 @@ def _pdf_table(table_html, style, header_style, width):
     return table
 
 
-def _rich_flowables(content_html, style, header_style, width):
-    """Entry content for the PDF: paragraphs as text, tables as real tables."""
+# Formatting kept in the PDF: HTML tag -> ReportLab Paragraph markup.
+_MARKUP = {"strong": ("<b>", "</b>"), "b": ("<b>", "</b>"), "em": ("<i>", "</i>"), "i": ("<i>", "</i>"),
+           "u": ("<u>", "</u>"), "s": ("<strike>", "</strike>"), "sub": ("<sub>", "</sub>"),
+           "sup": ("<super>", "</super>"), "h1": ('<font size="15"><b>', "</b></font>"),
+           "h2": ('<font size="13"><b>', "</b></font>"), "h3": ('<font size="11.5"><b>', "</b></font>")}
+_MARKUP_RE = re.compile(r"<(/?)(strong|b|em|i|u|s|sub|sup|h1|h2|h3)\b[^>]*>", re.I)
+_IMG_RE = re.compile(r"<img\b[^>]*>", re.I)
+_IMG_SRC_RE = re.compile(r'src="/(\d+)/files/(\d+)/\?inline=1"')
+
+
+def _pdf_image(img_tag, experiment, width):
+    """The picture of an <img> in an entry, read from the experiment's files."""
+    match = _IMG_SRC_RE.search(img_tag)
+    if not match or experiment is None or int(match.group(1)) != experiment.pk:
+        return None
+    attachment = experiment.attachments.filter(pk=int(match.group(2)), is_deleted=False).first()
+    if attachment is None:
+        return None
+    try:
+        with attachment.file.open("rb") as handle:
+            data = io.BytesIO(handle.read())
+        w, h = ImageReader(data).getSize()
+    except Exception:  # missing or unreadable file: the PDF is still produced
+        return None
+    scale = min(1.0, width / w, (9 * cm) / h)  # fit the page width, at most 9 cm high
+    data.seek(0)
+    return Image(data, width=w * scale, height=h * scale, hAlign="LEFT")
+
+
+def _rich_text_flowables(html, style, width, experiment):
+    """Text (not tables) of an entry: paragraphs that keep bold, italic,
+    underline, strike, sub/superscript and headings, plus the images.
+
+    The HTML tags are first swapped for markers that survive to_text() and
+    escape(); then the markers become ReportLab's own markup or pictures.
+    """
+    images = []
+
+    def keep_image(match):
+        images.append(match.group(0))
+        return f"<span>\x03{len(images) - 1}\x03</span>"
+
+    marked = _IMG_RE.sub(keep_image, html)
+    # Keep each tag (to_text() needs the structure) and add a marker inside it.
+    marked = _MARKUP_RE.sub(
+        lambda m: (f"\x01/{m.group(2).lower()}\x02{m.group(0)}" if m.group(1)
+                   else f"{m.group(0)}\x01{m.group(2).lower()}\x02"),
+        marked,
+    )
+    text = escape(to_text(marked))
+
+    def markup(match):
+        opening, closing = _MARKUP[match.group(2)]
+        return closing if match.group(1) else opening
+
+    text = re.sub(r"\x01(/?)(\w+)\x02", markup, text)
+    flowables = []
+    for i, chunk in enumerate(re.split(r"\x03(\d+)\x03", text)):
+        if i % 2:  # an image
+            picture = _pdf_image(images[int(chunk)], experiment, width)
+            flowables.append(picture if picture is not None else _para("[image]", style))
+            continue
+        chunk = chunk.strip("\n")
+        if not re.sub(r"<[^>]+>", "", chunk).strip():
+            continue
+        try:
+            flowables.append(Paragraph(chunk.replace("\n", "<br/>"), style))
+        except ValueError:  # unbalanced markup (an image inside bold text...): plain text instead
+            flowables.append(_para(re.sub(r"<[^>]+>", "", chunk), style))
+    return flowables
+
+
+def _rich_flowables(content_html, style, header_style, width, experiment=None):
+    """Entry content for the PDF: tables as real tables, images as pictures,
+    text with its formatting."""
     flowables = []
     for part in re.split(r"(<table\b.*?</table>)", content_html or "", flags=re.S | re.I):
         if part.lower().startswith("<table"):
             table = _pdf_table(part, style, header_style, width)
             if table is not None:
                 flowables += [table, Spacer(1, 4)]
-        elif to_text(part).strip():
-            flowables.append(_para(to_text(part), style))
+        elif part.strip():
+            flowables += _rich_text_flowables(part, style, width, experiment)
     return flowables
 
 
@@ -339,7 +413,7 @@ def experiment_to_pdf(experiment, exported_by=None):
         if e["amends"]:
             extra.append(f"amends the entry of {occurred.get(e['amends'], '?')}")
         block += [Paragraph(escape(" · ".join(extra)), small),
-                  *_rich_flowables(e["content_html"], body, cell_header, 16 * cm), Spacer(1, 6)]
+                  *_rich_flowables(e["content_html"], body, cell_header, 16 * cm, experiment), Spacer(1, 6)]
         story.append(KeepTogether(block))  # never split an entry header from its text
     if not data["entries"]:
         story.append(Paragraph("No entries.", small))

@@ -8,18 +8,8 @@
 (function () {
   Quill.register({ "modules/table-better": QuillTableBetter }, true);
 
-  const TOOLBAR = [
-    [{ font: [] }],                                   // Sans Serif / Serif / Monospace
-    [{ size: ["small", false, "large", "huge"] }],    // text size
-    ["bold", "italic", "underline"],
-    [{ color: [] }],                                  // text colour
-    [{ align: [] }],
-    [{ list: "ordered" }, { list: "bullet" }],
-    [{ indent: "-1" }, { indent: "+1" }],
-    ["blockquote", "strike"],
-    ["table-better"],                                 // insert a table (size picker)
-    ["clean"],                                        // remove formatting
-  ];
+  // The toolbar layout and the extra tools are defined in editor-tools.js.
+  const TOOLBAR = ElnEditorTools.TOOLBAR;
 
   // Table menu: "Copy table" and our own "Cut table" (copy, then delete).
   // The plugin's copyTable() only uses navigator.clipboard, which browsers
@@ -40,28 +30,96 @@
       return ok;
     };
 
-    const item = document.createElement("div");
-    item.className = "ql-table-dropdown eln-table-cut";
-    item.dataset.category = "cut";
-    item.title = "Cut table";
-    item.innerHTML = '<span class="ql-table-tooltip-hover"><i class="bi bi-scissors"></i></span>';
-    item.addEventListener("click", async () => {
-      const table = menus.table;
-      if (!table) return;
-      const ok = await menus.copyTable();
+    // Copy or cut one table (used by the table menu and the floating buttons).
+    async function copyTable(table) {
+      menus.table = table;
+      return menus.copyTable();
+    }
+    async function cutTable(table) {
+      const ok = await copyTable(table);
       if (!ok) {
         alert("The table could not be copied, so it was not removed.");
         return;
       }
       menus.table = table; // copyTable() closed the menu; tell deleteTable() which table
       menus.deleteTable();
-    });
+    }
+
+    // 1. "Cut table" in the plugin's table menu, next to its "Copy table".
+    const item = document.createElement("div");
+    item.className = "ql-table-dropdown eln-table-cut";
+    item.dataset.category = "cut";
+    item.title = "Cut table";
+    item.innerHTML = '<span class="ql-table-tooltip-hover"><i class="bi bi-scissors"></i></span>';
+    item.addEventListener("click", () => menus.table && cutTable(menus.table));
     const copyItem = menus.root.querySelector('[data-category="copy"]');
     menus.root.insertBefore(item, copyItem ? copyItem.nextSibling : null);
+
+    // 2. Visible "Copy table" / "Cut table" buttons above the table under the
+    //    mouse (or the cursor), like in the notebook. They live OUTSIDE the
+    //    editable area so they never become part of the entry's content.
+    const bar = document.createElement("div");
+    bar.className = "editor-table-actions";
+    bar.hidden = true;
+    bar.innerHTML =
+      '<button type="button" class="btn btn-sm btn-light" data-act="copy"><i class="bi bi-clipboard"></i> Copy table</button>' +
+      '<button type="button" class="btn btn-sm btn-light" data-act="cut"><i class="bi bi-scissors"></i> Cut table</button>';
+    quill.container.append(bar);
+    let current = null, hideTimer = null;
+
+    function showFor(table) {
+      clearTimeout(hideTimer);
+      current = table;
+      const box = quill.container.getBoundingClientRect();
+      const t = table.getBoundingClientRect();
+      bar.style.top = `${t.top - box.top - 30}px`;
+      bar.style.right = `${Math.max(box.right - t.right, 4)}px`;
+      bar.hidden = false;
+    }
+    function tableAtCursor() {
+      const range = quill.getSelection();
+      if (!range) return null;
+      const [line] = quill.getLine(range.index);
+      return (line && line.domNode.closest && line.domNode.closest("table")) || null;
+    }
+    function hideSoon() {
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => {
+        const table = tableAtCursor(); // keep the buttons while the cursor is in a table
+        if (table) { showFor(table); return; }
+        bar.hidden = true; current = null;
+      }, 400);
+    }
+    quill.root.addEventListener("mouseover", (e) => {
+      const table = e.target.closest("table");
+      if (table) showFor(table); else if (!bar.matches(":hover")) hideSoon();
+    });
+    quill.root.addEventListener("mouseleave", hideSoon);
+    bar.addEventListener("mouseenter", () => clearTimeout(hideTimer));
+    bar.addEventListener("mouseleave", hideSoon);
+    quill.on("selection-change", (range) => {
+      if (!range) return;
+      const table = tableAtCursor();
+      if (table) showFor(table); else if (!quill.root.matches(":hover")) hideSoon();
+    });
+    bar.addEventListener("mousedown", (e) => e.preventDefault()); // keep the cursor in the editor
+    bar.addEventListener("click", async (e) => {
+      const button = e.target.closest("button");
+      if (!button || !current) return;
+      const table = current;
+      if (button.dataset.act === "cut") {
+        await cutTable(table);
+        bar.hidden = true;
+      } else {
+        const ok = await copyTable(table);
+        button.innerHTML = ok ? '<i class="bi bi-check2"></i> Copied' : '<i class="bi bi-x"></i> Copy failed';
+        setTimeout(() => { button.innerHTML = '<i class="bi bi-clipboard"></i> Copy table'; }, 1800);
+      }
+    });
   }
 
   function looksLikeHtml(text) {
-    return /^\s*<(p|ol|ul|blockquote|br|table|div)[\s>/]/.test(text);
+    return /^\s*<(p|ol|ul|blockquote|br|table|div|h1|h2|h3)[\s>/]/.test(text);
   }
 
   document.querySelectorAll("textarea[data-richtext]").forEach((textarea) => {
@@ -71,11 +129,14 @@
     textarea.hidden = true;
     textarea.required = false; // the browser cannot validate a hidden field; Django does it
 
-    const quill = new Quill(holder, {
+    let quill;
+    quill = new Quill(holder, {
       theme: "snow",
       modules: {
         table: false, // Quill's basic table module is replaced by table-better
-        toolbar: TOOLBAR,
+        toolbar: { container: TOOLBAR, handlers: ElnEditorTools.handlersFor(() => quill) },
+        uploader: ElnEditorTools.uploader,
+        history: { userOnly: true },
         "table-better": {
           language: "en_US",
           // Menu shown when the cursor is in a table.
@@ -88,6 +149,7 @@
     const insertButton = quill.getModule("toolbar").container.querySelector(".ql-table-better");
     if (insertButton) insertButton.title = "Insert a table";
     setUpTableCopyCut(quill);
+    ElnEditorTools.setUp(quill, textarea);
 
     // Load the existing content (when editing an entry). The plugin asks for
     // updateContents() instead of setContents()/pasteHTML so tables load correctly.
@@ -103,7 +165,7 @@
     }
 
     textarea.form.addEventListener("submit", () => {
-      if (!quill.getText().trim() && !quill.root.querySelector("table")) {
+      if (!quill.getText().trim() && !quill.root.querySelector("table, img")) {
         textarea.value = "";
         return;
       }

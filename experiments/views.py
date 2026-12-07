@@ -11,9 +11,12 @@ from django.db.models import Count, Prefetch, Q
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.contrib import messages
 from django.db import transaction
+from django.conf import settings
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views import View
+from PIL import Image as PILImage
 from django.views.generic import CreateView, DetailView, FormView, ListView, UpdateView
 
 from .export import experiment_to_dict, experiment_to_pdf
@@ -346,6 +349,37 @@ class AttachmentUploadView(LoginRequiredMixin, FormView):
         n = len(form.cleaned_data["files"])
         messages.success(self.request, f"{n} file{'s' if n > 1 else ''} uploaded.")
         return redirect(f"{self.experiment.get_absolute_url()}#files")
+
+
+class EntryImageUploadView(LoginRequiredMixin, View):
+    """Called by the editor's image button (JavaScript). Saves the image as a file
+    of the experiment (so it has a checksum and appears in the Files tab) and
+    returns the address to show it inside the entry."""
+
+    def post(self, request, pk):
+        experiment = get_object_or_404(Experiment, pk=pk)
+        uploaded = request.FILES.get("image")
+        if uploaded is None:
+            return JsonResponse({"error": "No image received."}, status=400)
+        if uploaded.size > settings.ELN_MAX_UPLOAD_MB * 1024 * 1024:
+            return JsonResponse({"error": f"The image is larger than {settings.ELN_MAX_UPLOAD_MB} MB."}, status=400)
+        attachment = Attachment(
+            experiment=experiment, category=Attachment.Category.IMAGE,
+            description="Image inserted in a notebook entry", uploaded_by=request.user,
+        )
+        attachment.fill_metadata(uploaded)
+        if not attachment.is_previewable_image:
+            return JsonResponse({"error": "Only PNG, JPEG, GIF and WebP images can be shown in an entry."}, status=400)
+        try:  # check that the content really is an image, not only the file name
+            with PILImage.open(uploaded) as img:
+                img.verify()
+        except Exception:
+            return JsonResponse({"error": "This file is not a valid image."}, status=400)
+        uploaded.seek(0)
+        attachment.file.save(uploaded.name, uploaded, save=False)
+        attachment.save()
+        url = reverse("experiments:attachment_download", args=[experiment.pk, attachment.pk]) + "?inline=1"
+        return JsonResponse({"url": url, "name": attachment.original_name})
 
 
 class AttachmentDownloadView(LoginRequiredMixin, View):
