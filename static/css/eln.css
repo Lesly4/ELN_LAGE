@@ -304,3 +304,7 @@ body { background: var(--eln-bg); color: #1d2430; font-size: .95rem; }
 .rich-content .ql-editor img, .richtext-editor .ql-editor img { max-width: 100%; height: auto; border-radius: .25rem; }
 .rich-content .ql-editor h1 { font-size: 1.5rem; } .rich-content .ql-editor h2 { font-size: 1.3rem; }
 .rich-content .ql-editor h3 { font-size: 1.12rem; }
+
+/* Pencil next to the experiment ID (detail page) */
+.id-edit { color: var(--eln-muted); font-size: .8rem; opacity: .6; text-decoration: none; }
+.id-edit:hover { opacity: 1; color: #1f5f8b; }

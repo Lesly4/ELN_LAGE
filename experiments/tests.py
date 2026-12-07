@@ -765,3 +765,15 @@ class CustomIdentifierTests(TestCase):
         experiment = self.make('Run "A"/B')
         response = self.client.get(reverse("experiments:export", args=[experiment.pk, "json"]))
         self.assertEqual(response["Content-Disposition"], 'attachment; filename="Run_A_B.json"')
+
+    def test_identifier_edited_through_the_edit_page(self):
+        experiment = self.make("OLD-1")
+        detail = self.client.get(experiment.get_absolute_url())
+        edit_url = reverse("experiments:update", args=[experiment.pk])
+        self.assertContains(detail, f"{edit_url}?focus=identifier")
+        self.assertContains(self.client.get(edit_url + "?focus=identifier"), "autofocus")
+        response = self.client.post(edit_url, {"identifier": "NEW-2", "title": "T", "status": "planned",
+                                               "responsible": self.user.pk, "start_date": "2026-03-03"})
+        self.assertRedirects(response, experiment.get_absolute_url())
+        experiment.refresh_from_db()
+        self.assertEqual(experiment.identifier, "NEW-2")

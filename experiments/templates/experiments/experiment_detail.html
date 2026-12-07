@@ -12,6 +12,7 @@
   <div class="page-header-main">
     <div class="d-flex align-items-center gap-2 mb-1">
       <span class="eln-id">{{ experiment.identifier }}</span>
+      <a class="id-edit" href="{% url 'experiments:update' experiment.pk %}?focus=identifier" title="Change the identifier"><i class="bi bi-pencil"></i></a>
       <span class="status-pill status-{{ experiment.status }}"><i class="bi {{ experiment.status|status_icon }}"></i>{{ experiment.get_status_display }}</span>
     </div>
     <h1>{{ experiment.title }}</h1>

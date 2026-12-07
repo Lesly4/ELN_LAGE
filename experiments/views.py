@@ -118,6 +118,13 @@ class ExperimentUpdateView(LoginRequiredMixin, UpdateView):
     model = Experiment
     form_class = ExperimentForm
 
+    def get_form(self, form_class=None):
+        form = super().get_form(form_class)
+        # The pencil next to the ID on the experiment page opens this form with ?focus=identifier.
+        if self.request.GET.get("focus") == "identifier":
+            form.fields["identifier"].widget.attrs["autofocus"] = True
+        return form
+
 
 class ExperimentChildCreateView(LoginRequiredMixin, CreateView):
     """Shared logic for objects created inside an experiment (entry, sample)."""
