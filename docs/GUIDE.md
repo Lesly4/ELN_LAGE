@@ -589,3 +589,61 @@ line per row, cells separated by ` | ` and lines in a cell by ` / `.
 **Good to know.** Merging keeps the text of all merged cells (delete the extra
 copy by hand). Tables saved before this change keep working but have no header
 row until you set one.
+
+## Step 18. Copy, cut and paste tables
+
+**In the notebook** (no need to open the editor): hover a table, click
+**Copy table**. Open any entry of any experiment, put the cursor where the table
+should go, press **Ctrl+V** (Cmd+V on Mac). Header row and merged cells are kept.
+
+**In the editor**, click inside a table to open its menu:
+- **Copy table** (two-squares icon) copies the whole table;
+- **Cut table** (scissors) copies it and removes it from this entry;
+- to copy only some cells, select them by dragging and press Ctrl+C or Ctrl+X;
+  pasting them into another table fills the cells from the cursor.
+
+**How it works.** The clipboard holds two versions of the table:
+`text/html` (pasting into the editor rebuilds the same table through the
+plugin's clipboard *matchers*) and `text/plain` with tabs between cells
+(pasting into Excel or LibreOffice Calc gives one value per cell).
+`static/js/table-copy.js` adds the notebook buttons with
+`navigator.clipboard.write()`; "Cut table" in `richtext.js` calls the plugin's
+`copyTable()` then `deleteTable()`.
+
+**Works on any server.** Browsers allow `navigator.clipboard.write()` only on
+secure pages (https, or `localhost` / `127.0.0.1`). `static/js/clipboard.js`
+(`ElnClipboard.copyRich`) uses it when it can, and otherwise a fallback: the
+HTML is put in a hidden editable box, selected, and copied with
+`document.execCommand("copy")`, while a `copy` event handler writes both the
+HTML and the tab-separated text. The plugin's own `copyTable()` (modern API
+only) is replaced by one that uses this helper. Tested on `localhost` and on
+plain http with a non-local host name: copy, cut and paste work in both.
+A cut table can be recovered with Ctrl+Z until the entry is saved; after
+saving, the previous version is in the entry history.
+
+## Step 19. Ready for HTTPS on a server
+
+The ELN will be deployed, so production settings are now in `config/settings.py`,
+all driven by environment variables (never by editing the code on the server):
+
+| Variable | Example | Effect |
+|---|---|---|
+| `DJANGO_DEBUG` | `0` | production mode; switches on the HTTPS settings below |
+| `DJANGO_SECRET_KEY` | long random string | required in production |
+| `DJANGO_ALLOWED_HOSTS` | `eln.example.org` | host names the site answers to |
+| `DJANGO_CSRF_TRUSTED_ORIGINS` | `https://eln.example.org` | addresses allowed to send forms |
+| `DJANGO_BEHIND_PROXY` | `1` | only if nginx/Apache handles HTTPS and sends `X-Forwarded-Proto` |
+| `DJANGO_HSTS_SECONDS` | `3600`, later `31536000` | "always use https" memory in browsers |
+| `DJANGO_SECURE_SSL_REDIRECT` / `DJANGO_SECURE_COOKIES` | `0` | escape hatch while testing without a certificate |
+| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USER`, `EMAIL_PASSWORD` | your SMTP | real emails (password reset) |
+
+With `DEBUG=0`: http is redirected to https, login and CSRF cookies are only
+sent over https, HSTS is on, and pages cannot be framed by other sites.
+Checked with `python manage.py check --deploy`: two warnings remain on purpose
+(`SECURE_HSTS_INCLUDE_SUBDOMAINS`, `SECURE_HSTS_PRELOAD`). They would force
+https on *every* subdomain of the institute's domain, which is not ours to decide.
+
+**Why HTTPS matters here (facts):** without it, passwords and lab data cross the
+network in clear text, and browsers disable some features (like the modern
+clipboard API) on insecure pages. Free certificates exist (Let's Encrypt), and
+institutes usually provide one.

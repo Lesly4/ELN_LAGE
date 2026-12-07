@@ -21,6 +21,45 @@
     ["clean"],                                        // remove formatting
   ];
 
+  // Table menu: "Copy table" and our own "Cut table" (copy, then delete).
+  // The plugin's copyTable() only uses navigator.clipboard, which browsers
+  // block on plain-http pages, so it is replaced by one that uses
+  // ElnClipboard (clipboard.js) and therefore also works after deployment.
+  function setUpTableCopyCut(quill) {
+    const menus = quill.getModule("table-better").tableMenus;
+
+    menus.copyTable = async function () {
+      const table = this.table;
+      const blot = table && Quill.find(table);
+      if (!blot) return false;
+      const html = "<p><br></p>" + blot.getCopyTable(); // plugin helper: clean table HTML
+      const ok = await ElnClipboard.copyRich(html, ElnClipboard.tableText(table));
+      // Put the cursor just after the table and close the menu (as the plugin does).
+      this.quill.setSelection(this.quill.getIndex(blot) + blot.length(), Quill.sources.SILENT);
+      this.tableBetter.hideTools();
+      return ok;
+    };
+
+    const item = document.createElement("div");
+    item.className = "ql-table-dropdown eln-table-cut";
+    item.dataset.category = "cut";
+    item.title = "Cut table";
+    item.innerHTML = '<span class="ql-table-tooltip-hover"><i class="bi bi-scissors"></i></span>';
+    item.addEventListener("click", async () => {
+      const table = menus.table;
+      if (!table) return;
+      const ok = await menus.copyTable();
+      if (!ok) {
+        alert("The table could not be copied, so it was not removed.");
+        return;
+      }
+      menus.table = table; // copyTable() closed the menu; tell deleteTable() which table
+      menus.deleteTable();
+    });
+    const copyItem = menus.root.querySelector('[data-category="copy"]');
+    menus.root.insertBefore(item, copyItem ? copyItem.nextSibling : null);
+  }
+
   function looksLikeHtml(text) {
     return /^\s*<(p|ol|ul|blockquote|br|table|div)[\s>/]/.test(text);
   }
@@ -40,7 +79,7 @@
         "table-better": {
           language: "en_US",
           // Menu shown when the cursor is in a table.
-          menus: ["column", "row", "merge", "table", "cell", "wrap", "delete"],
+          menus: ["column", "row", "merge", "table", "cell", "wrap", "copy", "delete"],
           toolbarTable: true,
         },
         keyboard: { bindings: QuillTableBetter.keyboardBindings },
@@ -48,6 +87,7 @@
     });
     const insertButton = quill.getModule("toolbar").container.querySelector(".ql-table-better");
     if (insertButton) insertButton.title = "Insert a table";
+    setUpTableCopyCut(quill);
 
     // Load the existing content (when editing an entry). The plugin asks for
     // updateContents() instead of setContents()/pasteHTML so tables load correctly.
