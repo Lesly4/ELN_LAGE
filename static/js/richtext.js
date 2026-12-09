@@ -151,6 +151,7 @@
     setUpTableCopyCut(quill);
     ElnEditorTools.setUp(quill, textarea);
     ElnImageResize.setUp(quill);
+    ElnFigureBoard.setUp(quill, textarea);
 
     // Load the existing content (when editing an entry). The plugin asks for
     // updateContents() instead of setContents()/pasteHTML so tables load correctly.
@@ -166,7 +167,7 @@
     }
 
     textarea.form.addEventListener("submit", () => {
-      if (!quill.getText().trim() && !quill.root.querySelector("table, img")) {
+      if (!quill.getText().trim() && !quill.root.querySelector("table, img, .figure-board")) {
         textarea.value = "";
         return;
       }

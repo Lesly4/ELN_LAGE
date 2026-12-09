@@ -405,3 +405,46 @@ body { background: var(--eln-bg); color: #1d2430; font-size: .95rem; }
 .image-bar-sep { width: 1px; align-self: stretch; background: var(--eln-border); margin: 0 .15rem; }
 .image-resize-bar .btn.active { background: #dbe9f5; color: #1f5f8b; }
 .image-move-grip { cursor: grab; }
+
+/* ---- Figure boards (experiments/figureboard.py, static/js/figure-board.js) ---- */
+.figure-board { position: relative; display: block; width: 100%; overflow: hidden; container-type: inline-size;
+                background: #fff; border: 1px solid var(--eln-border); border-radius: .375rem; margin: .5rem 0; }
+.figure-board .fb-item { position: absolute; margin: 0; }
+.ql-editor .figure-board img.fb-img, .figure-board img.fb-img { max-width: none; border-radius: 0; object-fit: fill; }
+.figure-board .fb-text { line-height: 1.25; white-space: normal; overflow-wrap: anywhere; padding: .1em .25em; }
+.figure-board .fb-text-bg { background: rgba(255,255,255,.88); border-radius: .2em; }
+.figure-board svg.fb-arrow { left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+/* In the entry editor: a board is edited in its own window; show that it can be clicked. */
+.richtext-editor .ql-editor .figure-board { cursor: pointer; }
+.richtext-editor .ql-editor .figure-board:hover { outline: 2px dashed #8fb3cf; outline-offset: 2px; }
+.richtext-editor .ql-editor .figure-board::after { content: "Click to edit the figure"; position: absolute; right: .4rem; top: .4rem;
+  font-size: .72rem; background: rgba(20,50,74,.85); color: #fff; padding: .1rem .45rem; border-radius: .25rem; opacity: 0; transition: opacity .15s; }
+.richtext-editor .ql-editor .figure-board:hover::after { opacity: 1; }
+
+/* The board editor window */
+.fb-overlay { position: fixed; inset: 0; z-index: 2000; background: rgba(15,25,35,.55); display: flex; align-items: center; justify-content: center; }
+.fb-dialog { background: #f4f6f9; border-radius: .5rem; width: min(1100px, 96vw); max-height: 96vh; display: flex; flex-direction: column;
+             box-shadow: 0 1rem 3rem rgba(0,0,0,.3); overflow: hidden; }
+.fb-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; padding: .6rem .8rem; background: #fff; border-bottom: 1px solid var(--eln-border); }
+.fb-props { display: flex; align-items: center; gap: .25rem; }
+.fb-sep { width: 1px; align-self: stretch; background: var(--eln-border); margin: 0 .25rem; }
+.fb-swatch { width: 1.3rem; height: 1.3rem; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #adb5bd; padding: 0; }
+.fb-swatch.active { box-shadow: 0 0 0 2px #1f5f8b; }
+.fb-props .btn.active { background: #dbe9f5; }
+.fb-picker { padding: .6rem .8rem; background: #fff; border-bottom: 1px solid var(--eln-border); max-height: 12rem; overflow-y: auto; }
+.fb-picker-list { display: flex; flex-wrap: wrap; gap: .5rem; }
+.fb-thumb { width: 7.5rem; border: 1px solid var(--eln-border); border-radius: .3rem; background: #fff; padding: .25rem; text-align: left; }
+.fb-thumb:hover { border-color: #2c6a96; }
+.fb-thumb img { width: 100%; height: 4.5rem; object-fit: cover; display: block; border-radius: .2rem; }
+.fb-thumb span { display: block; font-size: .7rem; color: var(--eln-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fb-stage { padding: 1rem; overflow: auto; flex: 1; display: flex; justify-content: center; }
+.fb-canvas.figure-board { width: min(100%, calc((96vh - 12rem) * var(--fb-r, 1.78))); margin: 0; box-shadow: 0 .2rem .8rem rgba(0,0,0,.12); touch-action: none; user-select: none; }
+.fb-canvas .fb-item { cursor: move; }
+.fb-canvas svg.fb-arrow .fb-hit { pointer-events: stroke; cursor: move; }
+.fb-canvas .fb-text-editing { cursor: text; user-select: text; outline: 1px dashed #2c6a96; background: rgba(255,255,255,.9); }
+.fb-selection { position: absolute; outline: 2px solid #2c6a96; pointer-events: none; z-index: 900; }
+.fb-handle { position: absolute; width: 14px; height: 14px; background: #2c6a96; border: 2px solid #fff; border-radius: 3px; pointer-events: auto; z-index: 901; }
+.fb-handle-se { right: -7px; bottom: -7px; cursor: nwse-resize; }
+.fb-handle-e { right: -7px; top: calc(50% - 7px); cursor: ew-resize; }
+.fb-handle-point { margin: -7px 0 0 -7px; border-radius: 50%; cursor: crosshair; }
+.fb-help { padding: .35rem .8rem .6rem; text-align: center; }

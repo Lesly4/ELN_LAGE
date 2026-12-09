@@ -1032,3 +1032,48 @@ want to place a picture next to the text that describes it.
   paragraphs (a known limitation).
 
 **Tests:** `ImagePositionTests` in `experiments/tests.py`.
+
+## Step 28. Figure boards: free placement like a slide
+
+**Why:** Step 27 explained why images in the text cannot be placed at any
+x/y point: the text reflows on every screen. Researchers still want
+PowerPoint-style freedom, e.g. to build an annotated microscopy panel.
+The solution is a box with a **fixed shape** inside the entry, where free
+placement is safe.
+
+**How to use it:**
+1. In the entry editor, click the **easel** button ("Insert a figure board").
+2. A window opens. Add **images** (pick one of the experiment's images or
+   upload a new one), **text** labels and **arrows**.
+3. Drag to move. Corner handle to resize (images keep their shape; hold
+   Shift for a free shape). Drag an arrow's two dots to point it.
+   Double-click a text to change it.
+4. Selection tools: text size, colours, white background, arrow thickness,
+   bring forward / send backward, duplicate, delete (or the Delete key).
+5. Board shape: 16:9, 4:3, 1:1 or 3:4. Ctrl+Z undoes inside the window.
+6. **Done** puts the board in the entry. Click it later to edit it again.
+
+**How it works:**
+- `experiments/figureboard.py`: a board is a JSON object, e.g.
+  `{"ratio": "16:9", "items": [{"t": "img", "src": "...", "x": 0.1, "y": 0.2, "w": 0.4, "h": 0.5}, ...]}`.
+  x, y, w, h are **fractions** of the board's width and height, so the
+  layout is identical at any size. Item order = stacking order.
+- In the entry HTML the board is `<div class="figure-board" data-board="{JSON}">`
+  plus absolutely positioned children. Text size uses the CSS unit `cqw`
+  (% of the board width, thanks to `container-type: inline-size`), so text
+  scales with the board.
+- **Security:** `sanitize()` ignores the board's HTML. It reads the JSON,
+  `clean()` checks every value (numbers clamped, only this ELN's images,
+  colours from a fixed palette, text escaped), and `render()` draws the
+  board again. A tampered board cannot inject scripts or outside images.
+- `static/js/figure-board.js`: a Quill **BlockEmbed** format named
+  `figureboard` (value = the JSON) and the editor window. It draws the same
+  HTML as `render()` (keep the two in sync).
+- `/<pk>/files/images/` returns the experiment's images as JSON for the
+  image picker (editors only).
+- PDF: the board becomes a ReportLab **Drawing** (vector shapes): images,
+  text and arrows at the same relative positions.
+- Plain text / JSON export: `[figure: 2 images; labels: CTRL, H2O2 ...]`.
+
+**Tests:** `FigureBoardTests` in `experiments/tests.py` (cleaning, attacks,
+PDF, image list).

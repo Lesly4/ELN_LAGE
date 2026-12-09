@@ -115,6 +115,10 @@ class EntryForm(BootstrapMixin, forms.ModelForm):
         self.fields["content"].widget.attrs["data-image-upload-url"] = reverse(
             "experiments:entry_image_upload", args=[experiment.pk]
         )
+        # Images the figure board offers to reuse (see figure-board.js).
+        self.fields["content"].widget.attrs["data-image-list-url"] = reverse(
+            "experiments:entry_image_list", args=[experiment.pk]
+        )
 
     def clean_content(self):
         # Never trust HTML from the browser: keep only what the toolbar can produce.

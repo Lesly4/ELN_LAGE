@@ -17,6 +17,7 @@ from reportlab.lib.units import cm
 from reportlab.lib.utils import ImageReader
 from reportlab.platypus import Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from . import figureboard
 from .richtext import sanitize, to_text
 
 EXPORT_FORMAT_VERSION = "1.6"  # 1.1: entry revisions; 1.2: files; 1.3: file revisions; 1.4: content_html; 1.5: equipment; 1.6: project  # increase when the JSON structure changes
@@ -243,9 +244,10 @@ _IMG_WIDTH_RE = re.compile(r'\bwidth="(\d+%?)"')
 _IMG_CLASS_RE = re.compile(r'\bclass="[^"]*\b(img-align-center|img-align-right|img-wrap-left|img-wrap-right)\b')
 
 
-def _pdf_image(img_tag, experiment, width):
-    """The picture of an <img> in an entry, read from the experiment's files."""
-    match = _IMG_SRC_RE.search(img_tag)
+def _image_bytes(src_text, experiment):
+    """The bytes of an image shown in an entry (src="/<exp>/files/<id>/?inline=1"),
+    read from the experiment's files. None if it is not one of this experiment's files."""
+    match = _IMG_SRC_RE.search(src_text)
     if not match or experiment is None or int(match.group(1)) != experiment.pk:
         return None
     attachment = experiment.attachments.filter(pk=int(match.group(2)), is_deleted=False).first()
@@ -253,9 +255,19 @@ def _pdf_image(img_tag, experiment, width):
         return None
     try:
         with attachment.file.open("rb") as handle:
-            data = io.BytesIO(handle.read())
+            return io.BytesIO(handle.read())
+    except Exception:  # missing file: the PDF is still produced
+        return None
+
+
+def _pdf_image(img_tag, experiment, width):
+    """The picture of an <img> in an entry, read from the experiment's files."""
+    data = _image_bytes(img_tag, experiment)
+    if data is None:
+        return None
+    try:
         w, h = ImageReader(data).getSize()
-    except Exception:  # missing or unreadable file: the PDF is still produced
+    except Exception:  # unreadable image: the PDF is still produced
         return None
     chosen = _IMG_WIDTH_RE.search(img_tag)
     if chosen:  # size chosen in the editor: same share of the text width as on screen
@@ -316,9 +328,72 @@ def _rich_text_flowables(html, style, width, experiment):
     return flowables
 
 
+def _pdf_board(board, experiment, width):
+    """A figure board drawn as a vector drawing: same positions as on screen."""
+    from PIL import Image as PILImage
+    from reportlab.graphics.shapes import Drawing, Line, Polygon, Rect, String
+    from reportlab.graphics.shapes import Image as DrawingImage
+    from reportlab.lib.utils import simpleSplit
+
+    rw, rh = figureboard.RATIOS[board["ratio"]]
+    W, H = width, width * rh / rw
+    if H > 20 * cm:  # a tall (3:4) board must still fit on a page
+        H, W = 20 * cm, 20 * cm * rw / rh
+    drawing = Drawing(W, H)
+    drawing.add(Rect(0, 0, W, H, strokeColor=colors.HexColor("#d0d7de"), strokeWidth=0.5, fillColor=colors.white))
+    for item in board["items"]:
+        if item["t"] == "img":
+            data = _image_bytes(f'src="{item["src"]}"', experiment)
+            if data is None:
+                continue
+            try:
+                picture = PILImage.open(data)
+                picture.load()
+            except Exception:
+                continue
+            drawing.add(DrawingImage(item["x"] * W, H - (item["y"] + item["h"]) * H,
+                                     item["w"] * W, item["h"] * H, picture))
+        elif item["t"] == "text":
+            size = item["size"] / 100 * W  # same rule as CSS "cqw": % of the board width
+            pad = size * 0.25
+            lines = []
+            for paragraph in item["text"].split("\n"):
+                lines += simpleSplit(paragraph, "Helvetica", size, max(item["w"] * W - 2 * pad, size)) or [""]
+            top = H - item["y"] * H
+            height = len(lines) * size * 1.25 + 2 * pad * 0.4
+            if item["bg"]:
+                drawing.add(Rect(item["x"] * W, top - height, item["w"] * W, height,
+                                 fillColor=colors.Color(1, 1, 1, alpha=0.88), strokeColor=None))
+            for n, line in enumerate(lines):
+                drawing.add(String(item["x"] * W + pad, top - size * (1.05 + 1.25 * n), line,
+                                   fontName="Helvetica", fontSize=size, fillColor=colors.HexColor(item["color"])))
+        else:
+            x1, y1, x2, y2 = item["x1"] * W, H - item["y1"] * H, item["x2"] * W, H - item["y2"] * H
+            stroke = item["width"] / 100 * W
+            scale = W / 1000  # the head is computed in board units (1000 wide), as on screen
+            head = figureboard.arrow_head(x1 / scale, y1 / scale, x2 / scale, y2 / scale, stroke / scale)
+            color = colors.HexColor(item["color"])
+            drawing.add(Line(x1, y1, head["x"] * scale, head["y"] * scale, strokeColor=color,
+                             strokeWidth=stroke, strokeLineCap=1))
+            drawing.add(Polygon([c * scale for point in head["points"] for c in point],
+                                fillColor=color, strokeColor=None))
+    drawing.hAlign = "LEFT"
+    return drawing
+
+
 def _rich_flowables(content_html, style, header_style, width, experiment=None):
     """Entry content for the PDF: tables as real tables, images as pictures,
-    text with its formatting."""
+    figure boards as drawings, text with its formatting."""
+    flowables = []
+    for kind, piece in figureboard.split(content_html or ""):
+        if kind == "board":
+            flowables += [Spacer(1, 4), _pdf_board(piece, experiment, width), Spacer(1, 4)]
+        else:
+            flowables += _rich_flowables_no_board(piece, style, header_style, width, experiment)
+    return flowables
+
+
+def _rich_flowables_no_board(content_html, style, header_style, width, experiment):
     flowables = []
     for part in re.split(r"(<table\b.*?</table>)", content_html or "", flags=re.S | re.I):
         if part.lower().startswith("<table"):

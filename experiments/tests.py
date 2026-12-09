@@ -832,3 +832,70 @@ class StaticVersionTests(TestCase):
         from django.template import Context, Template
         html = Template("{% load eln_extras %}{% static_v 'js/image-resize.js' %}").render(Context())
         self.assertRegex(html, r"^/static/js/image-resize\.js\?v=\d+$")
+
+
+class FigureBoardTests(TestCase):
+    """Figure boards (Step 28): JSON is checked and the board redrawn by the server."""
+
+    setUp = EntryImageUploadTests.setUp
+    tearDownClass = EntryImageUploadTests.tearDownClass
+
+    def board_html(self, board):
+        import html
+        import json
+        return f'<p>a</p><div class="figure-board" data-board="{html.escape(json.dumps(board))}"><b>ignored</b></div><p>b</p>'
+
+    def test_board_is_cleaned_and_redrawn(self):
+        from .richtext import is_empty, sanitize, to_text
+        board = {"ratio": "4:3", "items": [
+            {"t": "img", "src": "/1/files/2/?inline=1", "x": 0.1, "y": 0.2, "w": 0.5, "h": 0.4},
+            {"t": "img", "src": "https://tracker.example/x.png", "x": 0, "y": 0, "w": 1, "h": 1},
+            {"t": "text", "text": "<script>alert(1)</script>CTRL", "x": 5, "y": "nan", "w": 0.3, "color": "red"},
+            {"t": "arrow", "x1": 0.1, "y1": 0.1, "x2": 0.9, "y2": 0.9, "color": "#d62828"},
+            {"t": "evil"},
+        ]}
+        out = sanitize(self.board_html(board))
+        self.assertIn('class="figure-board"', out)
+        self.assertIn('src="/1/files/2/?inline=1"', out)
+        self.assertNotIn("tracker.example", out)
+        self.assertNotIn("<script", out)
+        self.assertNotIn("ignored", out)  # the browser's HTML is never trusted, only the JSON
+        self.assertIn("left:100%", out)  # x clamped to 1
+        self.assertIn("color:#000000", out)  # unknown colour replaced
+        self.assertIn("<svg", out)
+        self.assertEqual(sanitize(out), out)  # cleaning twice changes nothing
+        self.assertIn("[figure: 1 image; labels: <script>alert(1)</script>CTRL]", to_text(out))
+        self.assertFalse(is_empty(sanitize(self.board_html({"items": [board["items"][3]]}))))
+
+    def test_broken_json_drops_the_board(self):
+        from .richtext import sanitize
+        out = sanitize('<p>a</p><div class="figure-board" data-board="{not json"><img src="x"></div>')
+        self.assertNotIn("figure-board", out)
+        self.assertIn("<p>a</p>", out)
+
+    def test_pdf_draws_the_board(self):
+        from reportlab.graphics.shapes import Drawing
+        from reportlab.lib.styles import getSampleStyleSheet
+
+        from .export import _rich_flowables
+        from .richtext import sanitize
+        self.client.post(self.url, {"image": SimpleUploadedFile("cell.png", real_png(), content_type="image/png")})
+        src = reverse("experiments:attachment_download", args=[self.experiment.pk, Attachment.objects.get().pk]) + "?inline=1"
+        board = {"ratio": "16:9", "items": [{"t": "img", "src": src, "x": 0, "y": 0, "w": 0.5, "h": 0.5},
+                                             {"t": "text", "text": "CTRL", "x": 0.6, "y": 0.1, "w": 0.3, "size": 4},
+                                             {"t": "arrow", "x1": 0.9, "y1": 0.9, "x2": 0.5, "y2": 0.5}]}
+        body = getSampleStyleSheet()["BodyText"]
+        flow = _rich_flowables(sanitize(self.board_html(board)), body, body, 400, self.experiment)
+        drawing = next(f for f in flow if isinstance(f, Drawing))
+        self.assertAlmostEqual(drawing.width, 400)
+        self.assertAlmostEqual(drawing.height, 225)
+        Entry.objects.create(experiment=self.experiment, author=self.user, content=sanitize(self.board_html(board)))
+        self.assertTrue(self.client.get(reverse("experiments:export", args=[self.experiment.pk, "pdf"]))
+                        .content.startswith(b"%PDF"))
+
+    def test_image_list_for_the_board(self):
+        self.client.post(self.url, {"image": SimpleUploadedFile("cell.png", real_png(), content_type="image/png")})
+        response = self.client.get(reverse("experiments:entry_image_list", args=[self.experiment.pk]))
+        self.assertEqual([i["name"] for i in response.json()["images"]], ["cell.png"])
+        self.client.logout()
+        self.assertNotEqual(self.client.get(reverse("experiments:entry_image_list", args=[self.experiment.pk])).status_code, 200)

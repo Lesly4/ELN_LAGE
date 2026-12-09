@@ -427,6 +427,23 @@ class EntryImageUploadView(LoginRequiredMixin, ExperimentAccessMixin, View):
         return JsonResponse({"url": url, "name": attachment.original_name})
 
 
+class EntryImageListView(LoginRequiredMixin, ExperimentAccessMixin, View):
+    """The experiment's images that can be shown in an entry (JSON), newest first.
+    Used by the figure board to reuse an image without uploading it again."""
+
+    required_role = Role.EDITOR
+
+    def get(self, request, pk):
+        experiment = get_object_or_404(Experiment, pk=pk)
+        images = [
+            {"url": reverse("experiments:attachment_download", args=[experiment.pk, a.pk]) + "?inline=1",
+             "name": a.original_name}
+            for a in experiment.attachments.active().order_by("-uploaded_at")
+            if a.is_previewable_image
+        ]
+        return JsonResponse({"images": images})
+
+
 class AttachmentDownloadView(LoginRequiredMixin, ExperimentAccessMixin, View):
     """Send a file only to logged-in users. ?inline=1 displays safe images in the page."""
 

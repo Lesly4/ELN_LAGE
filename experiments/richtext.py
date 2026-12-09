@@ -12,6 +12,8 @@ from html.parser import HTMLParser
 
 import nh3
 
+from . import figureboard
+
 # Fonts and sizes offered by the toolbar. They are stored as CSS classes
 # (ql-font-arial, ql-size-14pt). KEEP IN SYNC with static/js/richtext.js and
 # static/css/eln.css. "small/large/huge" are kept so older entries still work.
@@ -66,6 +68,8 @@ ALLOWED_STYLES = {
 # /12/files/34/?inline=1 . An image from another website could track readers.
 IMAGE_SRC_RE = re.compile(r"^/\d+/files/\d+/\?inline=1$")
 LINK_SCHEMES = {"http", "https", "mailto"}
+BOARD_TOKEN = "\ue000FB"  # private-use character: cannot come from normal typing
+BOARD_TOKEN_RE = re.compile(r"(?:<p>)?\ue000FB(\d+)\ue000FB(?:</p>)?")
 # Image size chosen in the editor: a percentage of the text width ("50%"),
 # or pixels ("320") for images sized by older versions or pasted content.
 IMAGE_WIDTH_RE = re.compile(r"^(?:(?:100|[1-9]\d?)%|[1-9]\d{0,3})$")
@@ -88,7 +92,8 @@ def _filter_attribute(tag, attribute, value):
 
 
 def looks_like_html(text):
-    return bool(re.match(r"\s*<(p|ol|ul|blockquote|br|table|h1|h2|h3)[\s>/]", text or ""))
+    return bool(re.match(r"\s*<(p|ol|ul|blockquote|br|table|h1|h2|h3)[\s>/]", text or "")
+                or re.match(r'\s*<div class="figure-board"', text or ""))
 
 
 def sanitize(value):
@@ -98,6 +103,19 @@ def sanitize(value):
         paragraphs = [html.escape(line) or "<br>" for line in value.split("\n")]
         value = "".join(f"<p>{p}</p>" for p in paragraphs)
     value = TEMPORARY_RE.sub("", value)
+    # Figure boards are not cleaned as HTML: their JSON is checked and the board
+    # is drawn again by figureboard.render() (see figureboard.py). They are set
+    # aside here and put back after nh3 has cleaned the rest.
+    boards = []
+
+    def set_aside(piece):
+        kind, content = piece
+        if kind == "html":
+            return content
+        boards.append(content)
+        return f"<p>{BOARD_TOKEN}{len(boards) - 1}{BOARD_TOKEN}</p>"
+
+    value = "".join(set_aside(piece) for piece in figureboard.split(value))
     cleaned = nh3.clean(
         value,
         tags=ALLOWED_TAGS,
@@ -109,7 +127,8 @@ def sanitize(value):
         link_rel="noopener noreferrer",  # a linked page cannot control the ELN tab
     )
     # An image whose src was refused is useless: drop it.
-    return re.sub(r"<img(?![^>]*\bsrc=)[^>]*>", "", cleaned)
+    cleaned = re.sub(r"<img(?![^>]*\bsrc=)[^>]*>", "", cleaned)
+    return BOARD_TOKEN_RE.sub(lambda m: figureboard.render(boards[int(m.group(1))]), cleaned)
 
 
 class _TextExtractor(HTMLParser):
@@ -171,6 +190,9 @@ class _TextExtractor(HTMLParser):
 def to_text(value):
     if not looks_like_html(value or ""):
         return value or ""
+    # A figure board becomes one line: "[figure: 2 images; labels: ...]".
+    value = "".join(content if kind == "html" else f"<p>{html.escape(figureboard.to_text(content))}</p>"
+                    for kind, content in figureboard.split(value))
     parser = _TextExtractor()
     parser.feed(value)
     text = "".join(parser.parts)
@@ -179,4 +201,4 @@ def to_text(value):
 
 def is_empty(value):
     """True when there is no text, no image and no table."""
-    return not to_text(value).strip() and not re.search(r"<(img|table)\b", value or "")
+    return not to_text(value).strip() and not re.search(r"<(img|table)\b|figure-board", value or "")

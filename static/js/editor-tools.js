@@ -43,7 +43,7 @@ window.ElnEditorTools = (function () {
     [{ indent: "-1" }, { indent: "+1" }],
     [{ lineheight: LINE_HEIGHTS }],
     [{ direction: "rtl" }],
-    ["blockquote", "link", "image", "special-char", "table-better"],
+    ["blockquote", "link", "image", "figure-board", "special-char", "table-better"],
   ];
 
   // Icons for our own buttons (Bootstrap Icons, or a character).
@@ -58,6 +58,7 @@ window.ElnEditorTools = (function () {
     "spellcheck": '<i class="bi bi-spellcheck"></i>',
     "marks": '<span class="tool-char">¶</span>',
     "special-char": '<span class="tool-char">Ω</span>',
+    "figure-board": '<i class="bi bi-easel"></i>',
   };
   // Tooltips, for every button and list.
   const TITLES = {
@@ -73,6 +74,7 @@ window.ElnEditorTools = (function () {
     "list-bullet": "Bulleted list", "list-ordered": "Numbered list", "list-check": "Checklist",
     "indent--1": "Decrease indent", "indent-+1": "Increase indent", "direction-rtl": "Right-to-left text",
     "blockquote": "Quotation", "link": "Insert link", "image": "Insert image",
+    "figure-board": "Insert a figure board (place images, labels and arrows freely)",
     "special-char": "Special character (µ, °, ±, α, ²...)", "table-better": "Insert table",
   };
 
@@ -98,6 +100,7 @@ window.ElnEditorTools = (function () {
       marks: () => q().__eln.toggleMarks(),
       "special-char": () => q().__eln.toggleSpecialChars(),
       image: () => q().__eln.chooseImage(),
+      "figure-board": () => q().__eln.openFigureBoard(),
     };
   }
 
@@ -312,6 +315,7 @@ window.ElnEditorTools = (function () {
         return null;
       }
     }
+    api.uploadImage = uploadImage; // also used by the figure board (figure-board.js)
     api.insertImages = async (files, index) => {
       for (const file of files) {
         if (!file.type.startsWith("image/")) continue;

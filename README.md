@@ -37,7 +37,10 @@ yet validated for regulated use (see [Limitations](#limitations)).
   - headings, fonts, sizes and colours
   - lists and checklists, alignment, line spacing
   - links, special characters, find and replace
-  - images uploaded into the text, resizable (25 to 100 % or by dragging)
+  - images uploaded into the text: resize them, drag them anywhere in the
+    text, align them or let the text wrap around them
+  - **figure boards**: a slide-like area where images, text labels and
+    arrows can be placed freely (e.g. annotated microscopy panels)
 - **Tables** in entries: merged cells, header rows, multi-line cells, plus
   copy, cut and paste of whole tables (also on plain http).
 - Before an entry is saved, its HTML is cleaned: only allowed tags are kept
@@ -95,7 +98,7 @@ source .venv/bin/activate        # 2. activate it (in every new terminal)
 pip install -r requirements.txt  # 3. install the dependencies
 python manage.py migrate         # 4. create or update the database tables
 python manage.py createsuperuser # 5. create the administrator account
-python manage.py test            # 6. optional: 117 tests should pass
+python manage.py test            # 6. optional: 124 tests should pass
 python manage.py runserver 8001  # 7. open http://127.0.0.1:8001/
 ```
 
@@ -166,5 +169,5 @@ Exact versions are pinned in `requirements.txt`.
 
 ## Learning guide
 
-`docs/GUIDE.md` explains each step (26 so far): what was built, why, which
+`docs/GUIDE.md` explains each step (28 so far): what was built, why, which
 files changed, and how to try it yourself.
