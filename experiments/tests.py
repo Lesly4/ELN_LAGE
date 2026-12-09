@@ -805,7 +805,11 @@ class CustomIdentifierTests(TestCase):
 
 class ImagePositionTests(TestCase):
     setUp = EntryImageUploadTests.setUp
-    tearDownClass = EntryImageUploadTests.tearDownClass
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(EDITOR_MEDIA, ignore_errors=True)
+        super().tearDownClass()
 
     def test_position_class_is_kept_and_others_dropped(self):
         src = "/1/files/2/?inline=1"
@@ -838,7 +842,11 @@ class FigureBoardTests(TestCase):
     """Figure boards (Step 28): JSON is checked and the board redrawn by the server."""
 
     setUp = EntryImageUploadTests.setUp
-    tearDownClass = EntryImageUploadTests.tearDownClass
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(EDITOR_MEDIA, ignore_errors=True)
+        super().tearDownClass()
 
     def board_html(self, board):
         import html
@@ -899,3 +907,18 @@ class FigureBoardTests(TestCase):
         self.assertEqual([i["name"] for i in response.json()["images"]], ["cell.png"])
         self.client.logout()
         self.assertNotEqual(self.client.get(reverse("experiments:entry_image_list", args=[self.experiment.pk])).status_code, 200)
+
+    def test_board_size_and_alignment(self):
+        from reportlab.graphics.shapes import Drawing
+        from reportlab.lib.styles import getSampleStyleSheet
+
+        from .export import _rich_flowables
+        from .richtext import sanitize
+        arrow = {"t": "arrow", "x1": 0.1, "y1": 0.1, "x2": 0.9, "y2": 0.9}
+        out = sanitize(self.board_html({"width": 0.5, "align": "center", "items": [arrow]}))
+        self.assertIn("width:50%;margin-left:auto;margin-right:auto", out)
+        self.assertNotIn("width:", sanitize(self.board_html({"width": 7, "align": "evil", "items": [arrow]})).split("<svg")[0])
+        body = getSampleStyleSheet()["BodyText"]
+        drawing = next(f for f in _rich_flowables(out, body, body, 400, self.experiment) if isinstance(f, Drawing))
+        self.assertAlmostEqual(drawing.width, 200)
+        self.assertEqual(drawing.hAlign, "CENTER")

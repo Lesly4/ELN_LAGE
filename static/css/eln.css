@@ -417,7 +417,7 @@ body { background: var(--eln-bg); color: #1d2430; font-size: .95rem; }
 /* In the entry editor: a board is edited in its own window; show that it can be clicked. */
 .richtext-editor .ql-editor .figure-board { cursor: pointer; }
 .richtext-editor .ql-editor .figure-board:hover { outline: 2px dashed #8fb3cf; outline-offset: 2px; }
-.richtext-editor .ql-editor .figure-board::after { content: "Click to edit the figure"; position: absolute; right: .4rem; top: .4rem;
+.richtext-editor .ql-editor .figure-board::after { content: "Click: move or resize · Double-click: edit the figure"; position: absolute; right: .4rem; bottom: .4rem;
   font-size: .72rem; background: rgba(20,50,74,.85); color: #fff; padding: .1rem .45rem; border-radius: .25rem; opacity: 0; transition: opacity .15s; }
 .richtext-editor .ql-editor .figure-board:hover::after { opacity: 1; }
 

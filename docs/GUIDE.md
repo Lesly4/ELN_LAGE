@@ -1077,3 +1077,27 @@ placement is safe.
 
 **Tests:** `FigureBoardTests` in `experiments/tests.py` (cleaning, attacks,
 PDF, image list).
+
+## Step 29. Moving and resizing a whole figure board
+
+**Why:** after Step 28 a board always filled the full width of the entry
+and stayed where it was inserted. Researchers want to place it like any
+other picture: smaller, centred, or further down the text.
+
+**How it works (in the editor):**
+- One click on a board selects it with the same blue frame as images
+  (Step 26). The bar under it has 25/50/75/100% buttons, left / centre /
+  right alignment, an **Edit** button and a move grip.
+- Drag the corner handle to resize, or drag the board (or the grip) to
+  another place: a horizontal line shows the paragraph gap where it will
+  land. Boards always land between paragraphs, never inside a sentence.
+- Double-click (or **Edit**) opens the board editor from Step 28.
+- Every change is a single Quill Delta, so Ctrl+Z undoes it.
+
+**Data:** the board JSON gets two optional keys, `width` (0.1 to 1, share
+of the text width) and `align` (`left`, `center`, `right`).
+`experiments/figureboard.py` validates them and writes them as inline
+`width` / `margin` styles; the PDF uses them for size and `hAlign`.
+Items inside the board use percentages, so they scale with the board.
+
+**Tests:** `test_board_size_and_alignment` in `FigureBoardTests`.

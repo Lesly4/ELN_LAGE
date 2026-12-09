@@ -43,7 +43,10 @@ window.ElnFigureBoard = (function () {
                      width: r4(clamp(it.width, 0.1, 2, 0.4)), color: COLORS.includes(it.color) ? it.color : COLORS[2] });
       }
     }
-    return { v: 1, ratio, items: items.slice(0, 60) };
+    // Size and place of the whole board in the entry (set with the frame of image-resize.js).
+    const width = r4(clamp(board.width, 0.1, 1, 1));
+    const align = ["left", "center", "right"].includes(board.align) ? board.align : "left";
+    return { v: 1, ratio, width, align, items: items.slice(0, 60) };
   }
 
   // ---------------------------------------------------------------- drawing
@@ -93,6 +96,11 @@ window.ElnFigureBoard = (function () {
     node.setAttribute("contenteditable", "false");
     node.setAttribute("data-board", JSON.stringify(board));
     node.style.aspectRatio = `${w} / ${h}`;
+    if (!editing) { // same rule as _board_box() in figureboard.py
+      node.style.width = board.width < 1 ? pct(board.width) : "";
+      node.style.marginLeft = board.align === "left" ? "" : "auto";
+      node.style.marginRight = board.align === "center" ? "auto" : "";
+    }
     node.replaceChildren();
     board.items.forEach((it, index) => {
       let el;
@@ -168,6 +176,7 @@ window.ElnFigureBoard = (function () {
     </div>`;
 
   function openEditor(quill, textarea, existing) {
+    if (document.querySelector(".fb-overlay")) return; // already open
     const api = quill.__eln;
     const host = quill.container.closest(".modal") || document.body; // stay inside a Bootstrap modal (focus trap)
     const overlay = document.createElement("div");
@@ -458,12 +467,12 @@ window.ElnFigureBoard = (function () {
 
   // ---------------------------------------------------------------- set-up per editor
   function setUp(quill, textarea) {
-    quill.root.addEventListener("click", (e) => {
-      const board = e.target.closest(".figure-board");
-      if (board && quill.root.contains(board)) openEditor(quill, textarea, board);
-    });
+    // One click selects the board (move/resize frame of image-resize.js); a
+    // double-click, or the frame's "Edit" button, opens this editor.
     quill.__eln.openFigureBoard = () => openEditor(quill, textarea, null);
+    quill.__eln.editFigureBoard = (board) => openEditor(quill, textarea, board);
   }
 
-  return { setUp, clean, draw, RATIOS, COLORS };
+  const valueOf = (node) => FigureBoardBlot.value(node);
+  return { setUp, clean, draw, valueOf, RATIOS, COLORS };
 })();

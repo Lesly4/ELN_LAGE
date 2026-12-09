@@ -336,7 +336,8 @@ def _pdf_board(board, experiment, width):
     from reportlab.lib.utils import simpleSplit
 
     rw, rh = figureboard.RATIOS[board["ratio"]]
-    W, H = width, width * rh / rw
+    W = width * board["width"]  # same share of the text width as on screen
+    H = W * rh / rw
     if H > 20 * cm:  # a tall (3:4) board must still fit on a page
         H, W = 20 * cm, 20 * cm * rw / rh
     drawing = Drawing(W, H)
@@ -377,7 +378,7 @@ def _pdf_board(board, experiment, width):
                              strokeWidth=stroke, strokeLineCap=1))
             drawing.add(Polygon([c * scale for point in head["points"] for c in point],
                                 fillColor=color, strokeColor=None))
-    drawing.hAlign = "LEFT"
+    drawing.hAlign = {"center": "CENTER", "right": "RIGHT"}.get(board["align"], "LEFT")
     return drawing
 
 

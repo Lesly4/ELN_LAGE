@@ -40,7 +40,7 @@ def _num(value, low, high, default):
         return float(default)
     if number != number:  # NaN
         return float(default)
-    return round(min(high, max(low, number)), 4)
+    return float(round(min(high, max(low, number)), 4))
 
 
 def clean(board):
@@ -75,7 +75,10 @@ def clean(board):
                           **{k: _num(item.get(k), 0, 1, 0.5) for k in ("x1", "y1", "x2", "y2")},
                           "width": _num(item.get("width"), 0.1, 2, 0.4),
                           "color": item.get("color") if item.get("color") in COLORS else COLORS[2]})
-    return {"v": 1, "ratio": ratio, "items": items}
+    # Size and place of the whole board in the entry (chosen like for images).
+    width = _num(board.get("width"), 0.1, 1, 1)
+    align = board.get("align") if board.get("align") in ("left", "center", "right") else "left"
+    return {"v": 1, "ratio": ratio, "width": width, "align": align, "items": items}
 
 
 def _pct(value):
@@ -109,12 +112,22 @@ def arrow_head(x1, y1, x2, y2, stroke):
             "points": [(x2, y2), (bx - uy * half, by + ux * half), (bx + uy * half, by - ux * half)]}
 
 
+def _board_box(board):
+    """Width and alignment of the board in the text (same rule as figure-board.js)."""
+    style = f";width:{_pct(board['width'])}" if board["width"] < 1 else ""
+    if board["align"] == "center":
+        style += ";margin-left:auto;margin-right:auto"
+    elif board["align"] == "right":
+        style += ";margin-left:auto"
+    return style
+
+
 def render(board):
     """The HTML of a (cleaned) board. Shown in the notebook and loaded by the editor."""
     w, h = RATIOS[board["ratio"]]
     data = html.escape(json.dumps(board, separators=(",", ":")), quote=True)
     parts = [f'<div class="figure-board" contenteditable="false" data-board="{data}" '
-             f'style="aspect-ratio: {w} / {h}">']
+             f'style="aspect-ratio: {w} / {h}{_board_box(board)}">']
     for item in board["items"]:
         if item["t"] == "img":
             parts.append(f'<img class="fb-item fb-img" src="{item["src"]}" alt="" draggable="false" '
