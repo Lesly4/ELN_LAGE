@@ -50,7 +50,10 @@ QUILL_CLASSES = {
     "ql-ui",  # empty <span> where Quill's CSS draws list numbers and bullets
     "ql-table-better", "ql-table-block",  # table and paragraphs inside cells
 }
+# Image positions chosen in the editor (static/js/image-resize.js).
+IMAGE_POSITION_CLASSES = {"img-align-center", "img-align-right", "img-wrap-left", "img-wrap-right"}
 ALLOWED_CLASSES = {tag: QUILL_CLASSES for tag in ALLOWED_TAGS}
+ALLOWED_CLASSES["img"] = QUILL_CLASSES | IMAGE_POSITION_CLASSES
 # Text and highlight colours, line spacing, plus the table and cell properties.
 # No "background" shorthand: it could load an external image with url().
 ALLOWED_STYLES = {

@@ -803,6 +803,30 @@ class CustomIdentifierTests(TestCase):
         self.assertEqual(experiment.identifier, "NEW-2")
 
 
+class ImagePositionTests(TestCase):
+    setUp = EntryImageUploadTests.setUp
+    tearDownClass = EntryImageUploadTests.tearDownClass
+
+    def test_position_class_is_kept_and_others_dropped(self):
+        src = "/1/files/2/?inline=1"
+        self.assertIn("img-wrap-left", sanitize(f'<p><img src="{src}" class="img-wrap-left"></p>'))
+        self.assertIn("img-align-center", sanitize(f'<p><img src="{src}" class="img-align-center" width="50%"></p>'))
+        self.assertNotIn("evil", sanitize(f'<p><img src="{src}" class="evil img-wrap-left"></p>'))
+        self.assertNotIn("img-wrap-left", sanitize('<p class="img-wrap-left">text</p>'))
+
+    def test_pdf_places_the_image_on_the_chosen_side(self):
+        from reportlab.lib.styles import getSampleStyleSheet
+        from reportlab.platypus import Image
+
+        from .export import _rich_flowables
+        self.client.post(self.url, {"image": SimpleUploadedFile("cell.png", real_png(), content_type="image/png")})
+        src = reverse("experiments:attachment_download", args=[self.experiment.pk, Attachment.objects.get().pk]) + "?inline=1"
+        body = getSampleStyleSheet()["BodyText"]
+        for css, expected in (("img-align-center", "CENTER"), ("img-wrap-right", "RIGHT"), ("img-wrap-left", "LEFT")):
+            flow = _rich_flowables(sanitize(f'<p><img src="{src}" class="{css}" width="50%"></p>'), body, body, 400, self.experiment)
+            self.assertEqual(next(f for f in flow if isinstance(f, Image)).hAlign, expected)
+
+
 class StaticVersionTests(TestCase):
     def test_own_css_and_js_carry_a_version(self):
         from django.template import Context, Template

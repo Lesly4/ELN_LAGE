@@ -240,6 +240,7 @@ _MARKUP_RE = re.compile(r"<(/?)(strong|b|em|i|u|s|sub|sup|h1|h2|h3)\b[^>]*>", re
 _IMG_RE = re.compile(r"<img\b[^>]*>", re.I)
 _IMG_SRC_RE = re.compile(r'src="/(\d+)/files/(\d+)/\?inline=1"')
 _IMG_WIDTH_RE = re.compile(r'\bwidth="(\d+%?)"')
+_IMG_CLASS_RE = re.compile(r'\bclass="[^"]*\b(img-align-center|img-align-right|img-wrap-left|img-wrap-right)\b')
 
 
 def _pdf_image(img_tag, experiment, width):
@@ -264,7 +265,12 @@ def _pdf_image(img_tag, experiment, width):
     else:
         scale = min(1.0, width / w, (9 * cm) / h)  # fit the page width, at most 9 cm high
     data.seek(0)
-    return Image(data, width=w * scale, height=h * scale, hAlign="LEFT")
+    # Position chosen in the editor. ReportLab cannot flow text around a picture,
+    # so "wrap" images are simply placed on their side, between paragraphs.
+    position = _IMG_CLASS_RE.search(img_tag)
+    align = {"img-align-center": "CENTER", "img-align-right": "RIGHT", "img-wrap-right": "RIGHT"}.get(
+        position.group(1) if position else "", "LEFT")
+    return Image(data, width=w * scale, height=h * scale, hAlign=align)
 
 
 def _rich_text_flowables(html, style, width, experiment):

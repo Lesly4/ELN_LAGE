@@ -995,3 +995,40 @@ PDF export: the picture takes half of the text width there too.
 
 **Tests:** `test_image_size_is_kept_and_checked` and
 `test_pdf_uses_the_chosen_image_width` in `experiments/tests.py`.
+
+## Step 27. Moving and positioning images
+
+**Why:** an image stayed where it was inserted, always on the left. Researchers
+want to place a picture next to the text that describes it.
+
+**How to use it** (in the entry editor):
+- **Move:** drag the image itself (or the four-arrow button in its tool bar)
+  and drop it anywhere in the text. A blue vertical line shows where it will land.
+- **Position:** click the image, then choose in the bar:
+  left, centre, right, or one of the two **wrap** buttons
+  (image on the left or right, text flowing beside it).
+- Ctrl+Z undoes a move or a position change.
+
+**How it works:**
+- A rich-text entry is a flow of text, not a page with free coordinates
+  (like Word's "in line with text" mode). So "moving" means choosing *where in
+  the text* the image sits, and "position" means how it is aligned there.
+  Free x/y placement would break on other screen widths and in the PDF.
+- `static/js/image-resize.js`:
+  - `ElnImage` extends Quill's Image format with a `position` format,
+    stored as one CSS class on `<img>`: `img-align-center`, `img-align-right`,
+    `img-wrap-left`, `img-wrap-right` (no class = left).
+  - Drop position: `document.caretPositionFromPoint` (or
+    `caretRangeFromPoint` in Chrome) gives the text position under the mouse;
+    `Quill.find()` and `quill.getIndex()` turn it into a Quill index.
+  - The move is ONE Delta (delete at the old index, insert at the new one),
+    applied with `quill.updateContents`, so undo restores it in one step.
+- `experiments/richtext.py`: only these four classes are allowed on `<img>`.
+- `static/css/eln.css`: centre/right use `display:block` with auto margins;
+  wrap uses `float`. Entries end with a "clearfix" so a floating image does
+  not overflow into the next entry card.
+- PDF (`_pdf_image`): centre and right are respected. ReportLab cannot flow
+  text around a picture, so wrapped images are placed on their side between
+  paragraphs (a known limitation).
+
+**Tests:** `ImagePositionTests` in `experiments/tests.py`.

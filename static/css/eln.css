@@ -390,3 +390,18 @@ body { background: var(--eln-bg); color: #1d2430; font-size: .95rem; }
 /* Tell people that an image in the editor can be clicked (to resize it). */
 .richtext-editor .ql-editor img { cursor: pointer; }
 .richtext-editor .ql-editor img:hover { outline: 2px dashed #8fb3cf; outline-offset: 2px; }
+
+/* Image positions (classes set by image-resize.js, kept by the sanitizer). */
+.ql-editor img.img-align-center { display: block; margin-left: auto; margin-right: auto; }
+.ql-editor img.img-align-right { display: block; margin-left: auto; }
+.ql-editor img.img-wrap-left { float: left; margin: .2rem 1rem .5rem 0; }
+.ql-editor img.img-wrap-right { float: right; margin: .2rem 0 .5rem 1rem; }
+.rich-content .ql-editor::after, .richtext-editor .ql-editor::after { content: ""; display: block; clear: both; }
+/* Moving an image */
+.richtext-editor .ql-editor img { touch-action: none; }
+.richtext-editor.image-moving, .richtext-editor.image-moving .ql-editor img { cursor: grabbing; }
+.image-drop-line { position: absolute; z-index: 16; width: 3px; background: #2c6a96; border-radius: 2px; pointer-events: none;
+                   box-shadow: 0 0 0 2px rgba(44,106,150,.2); }
+.image-bar-sep { width: 1px; align-self: stretch; background: var(--eln-border); margin: 0 .15rem; }
+.image-resize-bar .btn.active { background: #dbe9f5; color: #1f5f8b; }
+.image-move-grip { cursor: grab; }
