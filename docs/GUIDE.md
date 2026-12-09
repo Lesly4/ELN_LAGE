@@ -945,3 +945,53 @@ link (printed in the terminal), and check that the project appears.
 
 **Tests:** `AddByEmailTests`, `SignUpTests`, `PasswordChangeTests` in
 `projects/tests.py`. 115 tests in total.
+
+## Step 26. Resizing images in entries
+
+**Why:** a picture inserted in an entry was always shown as large as possible.
+A small gel photo or a large confocal image could not be given a sensible size.
+
+**How to use it:** in the entry editor, click an image. A frame appears with:
+- buttons **25 %, 50 %, 75 %, 100 %** and **Original** (the picture's own size);
+- a **handle** in the bottom-right corner: drag it to choose any size. The
+  frame shows a preview and the percentage; the image takes the size when you
+  release the mouse button.
+
+Ctrl+Z undoes a resize like any other change. Click elsewhere or type to hide
+the frame.
+
+**How it works:**
+- `static/js/image-resize.js` (`ElnImageResize.setUp(quill)`, called in
+  `richtext.js`). The frame is added next to the editor text (`quill.container`),
+  not inside it (`quill.root`), so it is never saved in the entry.
+- The size is saved as a **percentage of the text width** in the image's
+  `width` attribute, e.g. `<img src="..." width="50%">`. Why a percentage and
+  not pixels? The notebook is read on laptops, large screens and in the PDF:
+  "half the text width" means the same thing everywhere, 400 pixels does not.
+- The change goes through `quill.formatText(index, 1, {width: "50%"})`.
+  Quill's built-in Image format already knows the `width` attribute, so the
+  size is part of the document, of undo/redo, and survives re-opening the entry.
+- `experiments/richtext.py` (server cleaning) only keeps `width` values such as
+  `50%` (1-100 %) or `320` (pixels); anything else is removed.
+- `experiments/export.py` (`_pdf_image`): the PDF uses the same share of the
+  page text width (a `width="50%"` image takes half the text width). Images
+  without a chosen size keep the old rule (fit the width, at most 9 cm high).
+
+**Follow-up (same day):**
+- The edit-entry page now uses the full width (it used two thirds).
+- With a picture taller than the screen, the size bar and the handle slide
+  along the picture so they stay visible while you scroll.
+- In the editor, images show a pointer and a dashed outline on hover: a hint
+  that they can be clicked.
+- *Browser cache.* After an update the browser may keep the old JavaScript,
+  so a new feature seems missing until Ctrl+Shift+R. `base.html` now loads our
+  own CSS/JS with `{% static_v 'js/...' %}` (in `eln_extras.py`), which adds
+  `?v=<file modification time>`. When a file changes, its URL changes, and the
+  browser downloads the new copy by itself.
+
+**Try it yourself:** open an entry with the pencil icon, click an image in the
+editor, choose 50 %, save. Open the
+PDF export: the picture takes half of the text width there too.
+
+**Tests:** `test_image_size_is_kept_and_checked` and
+`test_pdf_uses_the_chosen_image_width` in `experiments/tests.py`.

@@ -239,6 +239,7 @@ _MARKUP = {"strong": ("<b>", "</b>"), "b": ("<b>", "</b>"), "em": ("<i>", "</i>"
 _MARKUP_RE = re.compile(r"<(/?)(strong|b|em|i|u|s|sub|sup|h1|h2|h3)\b[^>]*>", re.I)
 _IMG_RE = re.compile(r"<img\b[^>]*>", re.I)
 _IMG_SRC_RE = re.compile(r'src="/(\d+)/files/(\d+)/\?inline=1"')
+_IMG_WIDTH_RE = re.compile(r'\bwidth="(\d+%?)"')
 
 
 def _pdf_image(img_tag, experiment, width):
@@ -255,7 +256,13 @@ def _pdf_image(img_tag, experiment, width):
         w, h = ImageReader(data).getSize()
     except Exception:  # missing or unreadable file: the PDF is still produced
         return None
-    scale = min(1.0, width / w, (9 * cm) / h)  # fit the page width, at most 9 cm high
+    chosen = _IMG_WIDTH_RE.search(img_tag)
+    if chosen:  # size chosen in the editor: same share of the text width as on screen
+        value = chosen.group(1)
+        target = width * int(value[:-1]) / 100 if value.endswith("%") else int(value) * 0.75  # CSS px -> pt
+        scale = min(target / w, width / w, (22 * cm) / h)  # never wider than the page or taller than 22 cm
+    else:
+        scale = min(1.0, width / w, (9 * cm) / h)  # fit the page width, at most 9 cm high
     data.seek(0)
     return Image(data, width=w * scale, height=h * scale, hAlign="LEFT")
 

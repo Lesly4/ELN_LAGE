@@ -63,6 +63,9 @@ ALLOWED_STYLES = {
 # /12/files/34/?inline=1 . An image from another website could track readers.
 IMAGE_SRC_RE = re.compile(r"^/\d+/files/\d+/\?inline=1$")
 LINK_SCHEMES = {"http", "https", "mailto"}
+# Image size chosen in the editor: a percentage of the text width ("50%"),
+# or pixels ("320") for images sized by older versions or pasted content.
+IMAGE_WIDTH_RE = re.compile(r"^(?:(?:100|[1-9]\d?)%|[1-9]\d{0,3})$")
 
 # The plugin keeps table settings in a <temporary> element inside <table>.
 # It is not valid HTML (the cleaner would move it out of the table) and the
@@ -74,6 +77,8 @@ def _filter_attribute(tag, attribute, value):
     """Extra checks on some attribute values (nh3 calls this for every attribute)."""
     if tag == "img" and attribute == "src":
         return value if IMAGE_SRC_RE.match(value) else None
+    if tag == "img" and attribute in ("width", "height"):
+        return value if IMAGE_WIDTH_RE.match(value) and not (attribute == "height" and "%" in value) else None
     if tag == "a" and attribute == "target":
         return "_blank" if value == "_blank" else None
     return value

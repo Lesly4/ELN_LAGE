@@ -706,6 +706,27 @@ class EntryImageUploadTests(TestCase):
                         .content.startswith(b"%PDF"))
 
 
+    def test_image_size_is_kept_and_checked(self):
+        src = "/1/files/2/?inline=1"
+        self.assertIn('width="50%"', sanitize(f'<p><img src="{src}" width="50%"></p>'))
+        self.assertIn('width="320"', sanitize(f'<p><img src="{src}" width="320"></p>'))
+        for bad in ('width="150%"', 'width="0%"', 'width="javascript:x"', 'width="50%;x"', 'height="40%"'):
+            self.assertNotIn(bad, sanitize(f'<p><img src="{src}" {bad}></p>'), bad)
+
+    def test_pdf_uses_the_chosen_image_width(self):
+        from reportlab.lib.styles import getSampleStyleSheet
+        from reportlab.platypus import Image
+
+        from .export import _rich_flowables
+        self.client.post(self.url, {"image": SimpleUploadedFile("cell.png", real_png(), content_type="image/png")})
+        src = reverse("experiments:attachment_download", args=[self.experiment.pk, Attachment.objects.get().pk]) + "?inline=1"
+        body = getSampleStyleSheet()["BodyText"]
+        for width, expected in (('width="50%"', 200), ('width="100%"', 400), ('width="80"', 60)):
+            flow = _rich_flowables(sanitize(f'<p><img src="{src}" {width}></p>'), body, body, 400, self.experiment)
+            picture = next(f for f in flow if isinstance(f, Image))
+            self.assertAlmostEqual(picture.drawWidth, expected, places=3)
+
+
 # ---- Custom experiment identifiers (Step 21) ----
 from .forms import ExperimentForm
 
@@ -780,3 +801,10 @@ class CustomIdentifierTests(TestCase):
         self.assertRedirects(response, experiment.get_absolute_url())
         experiment.refresh_from_db()
         self.assertEqual(experiment.identifier, "NEW-2")
+
+
+class StaticVersionTests(TestCase):
+    def test_own_css_and_js_carry_a_version(self):
+        from django.template import Context, Template
+        html = Template("{% load eln_extras %}{% static_v 'js/image-resize.js' %}").render(Context())
+        self.assertRegex(html, r"^/static/js/image-resize\.js\?v=\d+$")

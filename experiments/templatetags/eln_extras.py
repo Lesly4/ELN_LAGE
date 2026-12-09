@@ -49,3 +49,24 @@ def rich(value):
 @register.filter
 def plain(value):
     return to_text(value)
+
+
+@register.simple_tag
+def static_v(path):
+    """Like {% static %}, plus "?v=<last modification time>" for our own files.
+
+    Browsers keep CSS/JS in their cache. After an update they could keep using
+    the old copy (a new feature then seems "missing" until Ctrl+Shift+R). The
+    version number changes whenever the file changes, so the browser fetches
+    the new copy by itself.
+    """
+    import os
+
+    from django.contrib.staticfiles import finders
+    from django.templatetags.static import static
+
+    url = static(path)
+    found = finders.find(path)
+    if found:
+        url += f"?v={int(os.path.getmtime(found))}"
+    return url

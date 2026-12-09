@@ -1,4 +1,4 @@
-{% load static %}<!doctype html>
+{% load static eln_extras %}<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}">
   <link rel="stylesheet" href="{% static 'vendor/quill/quill.snow.css' %}">
   <link rel="stylesheet" href="{% static 'vendor/quill-table-better/quill-table-better.css' %}">
-  <link rel="stylesheet" href="{% static 'css/eln.css' %}">
+  <link rel="stylesheet" href="{% static_v 'css/eln.css' %}">
 </head>
 <body>
 {% if user.is_authenticated %}
@@ -87,11 +87,12 @@
 <script src="{% static 'vendor/bootstrap/bootstrap.bundle.min.js' %}"></script>
 <script src="{% static 'vendor/quill/quill.js' %}"></script>
 <script src="{% static 'vendor/quill-table-better/quill-table-better.js' %}"></script>
-<script src="{% static 'js/clipboard.js' %}"></script>
-<script src="{% static 'js/editor-tools.js' %}"></script>
-<script src="{% static 'js/richtext.js' %}"></script>
-<script src="{% static 'js/table-copy.js' %}"></script>
-<script src="{% static 'js/sidebar-tree.js' %}"></script>
+<script src="{% static_v 'js/clipboard.js' %}"></script>
+<script src="{% static_v 'js/editor-tools.js' %}"></script>
+<script src="{% static_v 'js/image-resize.js' %}"></script>
+<script src="{% static_v 'js/richtext.js' %}"></script>
+<script src="{% static_v 'js/table-copy.js' %}"></script>
+<script src="{% static_v 'js/sidebar-tree.js' %}"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

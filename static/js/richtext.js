@@ -150,6 +150,7 @@
     if (insertButton) insertButton.title = "Insert a table";
     setUpTableCopyCut(quill);
     ElnEditorTools.setUp(quill, textarea);
+    ElnImageResize.setUp(quill);
 
     // Load the existing content (when editing an entry). The plugin asks for
     // updateContents() instead of setContents()/pasteHTML so tables load correctly.

@@ -374,3 +374,19 @@ body { background: var(--eln-bg); color: #1d2430; font-size: .95rem; }
 .role-owner { background: #e3f0fb; color: #1f5f8b; }
 .role-editor { background: #e5f4e7; color: #2e7d32; }
 .role-viewer { background: #eef1f5; color: #4a5361; }
+
+/* Image resizing in the entry editor (static/js/image-resize.js) */
+.image-resize-frame { position: absolute; z-index: 14; border: 2px solid #2c6a96; pointer-events: none; box-sizing: border-box; }
+.image-resize-frame.dragging { border-style: dashed; background: rgba(44,106,150,.08); }
+.image-resize-bar { position: absolute; left: .4rem; top: .4rem; display: flex; align-items: center; gap: .2rem; pointer-events: auto;
+                    background: #fff; border: 1px solid var(--eln-border); border-radius: .375rem; padding: .15rem; white-space: nowrap;
+                    box-shadow: 0 .1rem .3rem rgba(0,0,0,.1); }
+.image-resize-frame.bar-below .image-resize-bar { left: 0; top: calc(100% + .4rem); }
+.image-resize-bar .btn { font-size: .75rem; padding: .05rem .4rem; }
+.image-resize-label { font-size: .75rem; color: var(--eln-muted); padding: 0 .35rem; min-width: 3.5rem; }
+.image-resize-handle { position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px; background: #2c6a96;
+                       border: 2px solid #fff; border-radius: 3px; cursor: nwse-resize; pointer-events: auto; touch-action: none; }
+.rich-content img[width] { height: auto; }
+/* Tell people that an image in the editor can be clicked (to resize it). */
+.richtext-editor .ql-editor img { cursor: pointer; }
+.richtext-editor .ql-editor img:hover { outline: 2px dashed #8fb3cf; outline-offset: 2px; }
