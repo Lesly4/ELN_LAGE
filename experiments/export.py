@@ -20,7 +20,7 @@ from reportlab.platypus import Image, KeepTogether, Paragraph, SimpleDocTemplate
 from . import figureboard
 from .richtext import sanitize, to_text
 
-EXPORT_FORMAT_VERSION = "1.6"  # 1.1: entry revisions; 1.2: files; 1.3: file revisions; 1.4: content_html; 1.5: equipment; 1.6: project  # increase when the JSON structure changes
+EXPORT_FORMAT_VERSION = "1.7"  # 1.1: entry revisions; 1.2: files; 1.3: file revisions; 1.4: content_html; 1.5: equipment; 1.6: project; 1.7: analysis runs  # increase when the JSON structure changes
 
 
 def _person(user):
@@ -97,6 +97,31 @@ def experiment_to_dict(experiment, exported_by=None):
                 "added_at": _dt(u.added_at),
             }
             for u in experiment.equipment_used.select_related("equipment", "entry", "added_by").prefetch_related("settings")
+        ],
+        "analysis_runs": [
+            {
+                "id": r.pk,
+                "workflow": r.workflow,
+                "status": r.status,
+                "started_by": _person(r.started_by),
+                "started_at": _dt(r.started_at),
+                "finished_at": _dt(r.finished_at),
+                "parameters": r.parameters,
+                "software": r.software,
+                "prior_steps": r.prior_steps,
+                "notes": r.notes,
+                # Files are named by checksum, so they can be matched with "files" below.
+                "inputs": [{"name": a.original_name, "sha256": a.sha256, "metadata": r.input_info.get(str(a.pk), {})}
+                           for a in r.inputs.all()],
+                "outputs": [{"name": o.file.original_name, "sha256": o.file.sha256, "kind": o.kind,
+                             "channel": o.channel, "position": o.position,
+                             "derived_from_sha256": o.source.sha256 if o.source else None, **o.image_info}
+                            for o in r.outputs.all()],
+                "entry": r.entry_id if r.entry and not r.entry.is_deleted else None,
+                "log": r.log,
+            }
+            for r in experiment.analysis_runs.select_related("started_by", "entry")
+                .prefetch_related("inputs", "outputs__file", "outputs__source")
         ],
         "files": [
             {

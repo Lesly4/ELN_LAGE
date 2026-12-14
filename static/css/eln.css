@@ -448,3 +448,14 @@ body { background: var(--eln-bg); color: #1d2430; font-size: .95rem; }
 .fb-handle-e { right: -7px; top: calc(50% - 7px); cursor: ew-resize; }
 .fb-handle-point { margin: -7px 0 0 -7px; border-radius: 50%; cursor: crosshair; }
 .fb-help { padding: .35rem .8rem .6rem; text-align: center; }
+
+/* ---------- Analysis tab ---------- */
+.workflow-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: .75rem; }
+.workflow-card { display: flex; gap: .8rem; align-items: flex-start; padding: .9rem 1rem; border: 1px solid var(--eln-border);
+  border-radius: .6rem; background: #fff; color: inherit; text-decoration: none; transition: border-color .15s, box-shadow .15s; }
+.workflow-card > i { font-size: 1.5rem; color: var(--bs-primary); line-height: 1; }
+a.workflow-card:hover { border-color: var(--bs-primary); box-shadow: 0 2px 8px rgba(13, 110, 253, .12); color: inherit; }
+.workflow-card.disabled { opacity: .55; border-style: dashed; }
+.workflow-card.disabled > i { color: var(--eln-muted); }
+.run-log { background: #0f1b2b; color: #d7e3f0; font-size: .8rem; padding: .9rem 1rem; border-radius: 0 0 .6rem .6rem;
+  white-space: pre-wrap; max-height: 22rem; overflow: auto; }

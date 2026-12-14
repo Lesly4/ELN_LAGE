@@ -50,6 +50,8 @@
         <i class="bi bi-eyedropper"></i> Samples <span class="tab-count">{{ samples|length }}</span></button></li>
       <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#equipment" type="button">
         <i class="bi bi-cpu"></i> Equipment <span class="tab-count">{{ equipment_used|length }}</span></button></li>
+      <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#analysis" type="button">
+        <i class="bi bi-graph-up"></i> Analysis <span class="tab-count">{{ analysis_runs|length }}</span></button></li>
       <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#context" type="button">
         <i class="bi bi-lightbulb"></i> Scientific context</button></li>
     </ul>
@@ -105,6 +107,11 @@
 {% if can_edit %}<a class="btn btn-primary btn-sm" href="{% url 'equipment:usage_create' experiment.pk %}"><i class="bi bi-plus-lg"></i> Add equipment</a>{% endif %}
         </div>
         {% include "experiments/partials/_equipment.html" %}
+      </div>
+
+      {# ----- Analysis ----- #}
+      <div class="tab-pane fade" id="analysis">
+        {% include "analysis/_tab.html" %}
       </div>
 
       {# ----- Scientific context ----- #}

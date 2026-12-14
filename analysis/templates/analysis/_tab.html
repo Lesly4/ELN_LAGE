@@ -1,0 +1,43 @@
+{# Analysis tab of the experiment page. Context: analysis_runs, experiment, can_edit #}
+<div class="panel-toolbar">
+  <span class="text-muted small">Processing of the experiment's data, recorded step by step: inputs, settings, software versions and results.</span>
+</div>
+
+{% if can_edit %}
+<div class="eln-section-title mb-2">Start an analysis</div>
+<div class="workflow-grid mb-4">
+  <a class="workflow-card" href="{% url 'analysis:nd2_to_tiff' experiment.pk %}">
+    <i class="bi bi-arrow-repeat"></i>
+    <div><div class="fw-semibold">Convert .nd2 to TIFF</div>
+    <div class="small text-muted">Nikon confocal files to multipage and per-channel TIFF, bit depth kept, ready for Fiji.</div></div>
+  </a>
+  <div class="workflow-card disabled" title="Not available yet">
+    <i class="bi bi-bounding-box-circles"></i>
+    <div><div class="fw-semibold">More workflows later</div>
+    <div class="small text-muted">E.g. counting structures or measuring intensities, run the same traceable way.</div></div>
+  </div>
+</div>
+{% endif %}
+
+<div class="eln-section-title mb-2">Analysis history</div>
+{% if analysis_runs %}
+<div class="table-responsive">
+<table class="table eln-table">
+  <thead><tr><th>Run</th><th>Inputs</th><th>Outputs</th><th>Started</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for run in analysis_runs %}
+    <tr>
+      <td><a href="{{ run.get_absolute_url }}" class="fw-semibold text-decoration-none">#{{ run.pk }} {{ run.get_workflow_display }}</a>
+        {% if run.entry and not run.entry.is_deleted %}<div class="small"><a href="#entry-{{ run.entry.pk }}" class="text-decoration-none" onclick="bootstrap.Tab.getOrCreateInstance(document.querySelector('[data-bs-target=&quot;#notebook&quot;]')).show()"><i class="bi bi-journal-text me-1"></i>notebook entry</a></div>{% endif %}</td>
+      <td class="small">{% for a in run.inputs.all %}{{ a.original_name }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</td>
+      <td class="small">{{ run.outputs.all|length }} file{{ run.outputs.all|length|pluralize }}</td>
+      <td class="small text-nowrap">{{ run.started_at|date:"Y-m-d H:i" }}<br><span class="text-muted">{{ run.started_by }}</span></td>
+      <td>{% if run.status == "success" %}<span class="badge text-bg-success">Finished</span>{% else %}<span class="badge text-bg-danger">Failed</span>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<div class="empty-state"><i class="bi bi-graph-up"></i><p>No analysis yet.</p></div>
+{% endif %}

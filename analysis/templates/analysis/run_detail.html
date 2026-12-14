@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}Analysis run #{{ run.pk }}{% endblock %}
+{% block breadcrumbs %}<a href="{% url 'projects:list' %}">Projects</a><i class="bi bi-chevron-right mx-2"></i><a href="{{ experiment.project.get_absolute_url }}">{{ experiment.project.identifier }}</a><i class="bi bi-chevron-right mx-2"></i><a href="{{ experiment.get_absolute_url }}#analysis">{{ experiment.identifier }}</a><i class="bi bi-chevron-right mx-2"></i>Analysis run #{{ run.pk }}{% endblock %}
+
+{% block content %}
+<header class="page-header">
+  <div class="page-header-main">
+    <div class="d-flex align-items-center gap-2 mb-1">
+      <span class="eln-id">RUN #{{ run.pk }}</span>
+      {% if run.status == "success" %}<span class="badge text-bg-success">Finished</span>{% else %}<span class="badge text-bg-danger">Failed</span>{% endif %}
+    </div>
+    <h1>{{ run.get_workflow_display }}</h1>
+    <p class="page-subtitle">Started {{ run.started_at|date:"Y-m-d H:i:s" }} by {{ run.started_by }}{% if run.duration_seconds is not None %} · took {{ run.duration_seconds|floatformat:1 }} s{% endif %}
+      {% if run.entry and not run.entry.is_deleted %} · <a href="{{ experiment.get_absolute_url }}#entry-{{ run.entry.pk }}">notebook entry</a>{% endif %}</p>
+  </div>
+</header>
+
+<div class="row g-4">
+<div class="col-xl-8">
+  <div class="eln-card mb-4">
+    <div class="eln-card-header"><span>Input files</span></div>
+    <div class="table-responsive"><table class="table eln-table mb-0">
+      <thead><tr><th>File</th><th>Dimensions</th><th>Channels</th><th>Pixel size</th><th>Type</th></tr></thead>
+      <tbody>
+      {% for a, info in input_rows %}
+        <tr>
+          <td><a href="{% url 'experiments:attachment_download' experiment.pk a.pk %}">{{ a.original_name }}</a>
+            <div class="small text-muted"><code title="{{ a.sha256 }}">{{ a.sha256|slice:":12" }}…</code> · {{ a.size|filesizeformat }}</div>
+            {% if info.objective %}<div class="small text-muted">{{ info.objective }}{% if info.numerical_aperture %} · NA {{ info.numerical_aperture }}{% endif %}</div>{% endif %}</td>
+          <td class="small">{% for k, v in info.sizes.items %}{{ k }}={{ v }}{% if not forloop.last %} · {% endif %}{% empty %}<span class="text-muted">not read</span>{% endfor %}</td>
+          <td class="small">{{ info.channels|join:", "|default:"–" }}</td>
+          <td class="small">{% if info.pixel_size_um %}x {{ info.pixel_size_um.0|floatformat:4 }} · y {{ info.pixel_size_um.1|floatformat:4 }} · z {{ info.pixel_size_um.2|floatformat:3 }} µm{% else %}–{% endif %}</td>
+          <td class="small">{{ info.dtype|default:"–" }}{% if info.bits_significant %} ({{ info.bits_significant }}-bit){% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </div>
+
+  <div class="eln-card mb-4">
+    <div class="eln-card-header"><span>Output files</span><span class="small text-muted">{{ run.outputs.all|length }} file{{ run.outputs.all|length|pluralize }}</span></div>
+    {% if output_groups %}
+    <div class="table-responsive"><table class="table eln-table mb-0">
+      <thead><tr><th>File</th><th>Content</th><th>Axes and shape</th><th>Size</th><th>SHA-256</th></tr></thead>
+      <tbody>
+      {% for source, outs in output_groups %}
+        <tr class="table-light"><td colspan="5" class="small fw-semibold"><i class="bi bi-arrow-return-right me-1"></i>from {{ source.original_name|default:"(deleted file)" }}</td></tr>
+        {% for o in outs %}
+        <tr>
+          <td>{% if not o.file.is_deleted %}<a href="{% url 'experiments:attachment_download' experiment.pk o.file.pk %}"><i class="bi bi-file-earmark-image me-1"></i>{{ o.file.original_name }}</a>{% else %}<span class="text-muted text-decoration-line-through">{{ o.file.original_name }}</span> <span class="small text-muted">(deleted)</span>{% endif %}</td>
+          <td class="small">{% if o.kind == "multipage" %}all channels{% else %}channel {{ o.channel }}{% endif %}{% if o.position %} · position {{ o.position }}{% endif %}</td>
+          <td class="small"><code>{{ o.image_info.axes }}</code> {{ o.image_info.shape|join:"×" }} · {{ o.image_info.dtype }}</td>
+          <td class="small text-nowrap">{{ o.file.size|filesizeformat }}</td>
+          <td><code class="small" title="{{ o.file.sha256 }}">{{ o.file.sha256|slice:":12" }}…</code></td>
+        </tr>
+        {% endfor %}
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% else %}<div class="p-3 small text-muted">No output was kept.</div>{% endif %}
+  </div>
+
+  <div class="eln-card">
+    <div class="eln-card-header"><span>Log</span></div>
+    <pre class="run-log m-0">{{ run.log|default:"(empty)" }}</pre>
+  </div>
+</div>
+
+<div class="col-xl-4">
+  <div class="eln-card mb-4">
+    <div class="eln-card-header"><span>Settings</span></div>
+    <table class="table table-sm settings-view m-0"><tbody>
+      <tr><th>Multipage TIFF</th><td>{{ run.parameters.multipage|yesno:"yes,no" }}</td></tr>
+      <tr><th>One TIFF per channel</th><td>{{ run.parameters.per_channel|yesno:"yes,no" }}</td></tr>
+      <tr><th>Bit depth</th><td>{{ run.parameters.bit_depth }}</td></tr>
+      <tr><th>LUT</th><td>{{ run.parameters.lut }}</td></tr>
+      <tr><th>Format</th><td>{{ run.parameters.format }}</td></tr>
+      <tr><th>Calibration</th><td>{{ run.parameters.calibration }}</td></tr>
+    </tbody></table>
+  </div>
+  {% if run.prior_steps or run.notes %}
+  <div class="eln-card mb-4">
+    <div class="eln-card-header"><span>Context</span></div>
+    <div class="p-3 small">
+      {% if run.prior_steps %}<div class="fw-semibold">Steps done before, outside the ELN</div><p>{{ run.prior_steps|linebreaksbr }}</p>{% endif %}
+      {% if run.notes %}<div class="fw-semibold">Notes</div><p class="mb-0">{{ run.notes|linebreaksbr }}</p>{% endif %}
+    </div>
+  </div>
+  {% endif %}
+  <div class="eln-card">
+    <div class="eln-card-header"><span>Software</span></div>
+    <table class="table table-sm settings-view m-0"><tbody>
+      {% for name, v in run.software.items %}<tr><th>{{ name }}</th><td>{{ v }}</td></tr>{% endfor %}
+    </tbody></table>
+  </div>
+</div>
+</div>
+{% endblock %}

@@ -59,6 +59,15 @@ yet validated for regulated use (see [Limitations](#limitations)).
   which instrument was used, why, which software version, and its settings
   (name, value, unit).
 
+### Analysis
+- **Analysis tab** per experiment. First workflow: **convert Nikon .nd2
+  confocal files to TIFF** (one multipage TIFF and/or one mono TIFF per
+  channel, bit depth kept, pixel size in µm, ready for Fiji), without
+  NIS-Elements.
+- Every run is recorded: input checksums and metadata, settings, software
+  versions, who and when, a log, and which TIFF came from which .nd2. An
+  optional notebook entry is written with the TIFFs attached.
+
 ### Export
 - **JSON** export of a whole experiment (machine-readable, versioned format).
 - **PDF** export (ReportLab) with formatted text, tables and images.
@@ -99,7 +108,7 @@ source .venv/bin/activate        # 2. activate it (in every new terminal)
 pip install -r requirements.txt  # 3. install the dependencies
 python manage.py migrate         # 4. create or update the database tables
 python manage.py createsuperuser # 5. create the administrator account
-python manage.py test            # 6. optional: 125 tests should pass
+python manage.py test            # 6. optional: 139 tests should pass
 python manage.py runserver 8001  # 7. open http://127.0.0.1:8001/
 ```
 
@@ -117,6 +126,7 @@ projects/      Project, ProjectMembership, ProjectInvitation, permission rules
 experiments/   Experiment, Entry (with revisions), Sample, Attachment,
                trash, rich-text cleaning, JSON/PDF export
 equipment/     equipment catalogue, usage and settings per experiment
+analysis/      analysis runs (e.g. .nd2 to TIFF) with provenance of every output
 templates/     shared templates (layout, sidebar, login, sign-up)
 static/        CSS and JavaScript, plus vendored Bootstrap, icons and Quill
 media/         uploaded files (not in Git: back it up with the database)
@@ -170,5 +180,5 @@ Exact versions are pinned in `requirements.txt`.
 
 ## Learning guide
 
-`docs/GUIDE.md` explains each step (29 so far): what was built, why, which
+`docs/GUIDE.md` explains each step (30 so far): what was built, why, which
 files changed, and how to try it yourself.

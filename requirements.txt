@@ -6,6 +6,10 @@ sqlparse==0.6.1
 reportlab==5.1.3
 pillow==13.0.0
 charset-normalizer==3.5.3
+# Analysis tab: read Nikon .nd2 files and write TIFF
+nd2==0.12.1
+tifffile==2026.12.12
+numpy==2.5.5
 # Cleaning formatted (HTML) entry text
 nh3==0.3.8
 # For PostgreSQL later, uncomment:

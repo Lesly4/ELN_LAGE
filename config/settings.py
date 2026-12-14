@@ -47,6 +47,7 @@ INSTALLED_APPS = [
     "experiments",
     "equipment",
     "projects",
+    "analysis",
 ]
 
 MIDDLEWARE = [

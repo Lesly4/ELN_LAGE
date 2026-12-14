@@ -103,6 +103,7 @@ class ExperimentDetailView(LoginRequiredMixin, ExperimentAccessMixin, DetailView
         context["images"] = [a for a in attachments if a.is_previewable_image]
         context["upload_form"] = AttachmentUploadForm(experiment=experiment)
         context["equipment_used"] = experiment.equipment_used.select_related("equipment", "entry").prefetch_related("settings")
+        context["analysis_runs"] = experiment.analysis_runs.select_related("started_by", "entry").prefetch_related("inputs", "outputs")
         return context
 
 

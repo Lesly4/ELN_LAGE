@@ -337,6 +337,11 @@ class Attachment(models.Model):
     def is_previewable_image(self):
         return self.content_type in self.PREVIEWABLE_TYPES
 
+    @property
+    def is_nd2(self):
+        """A Nikon microscope file that the Analysis tab can convert to TIFF."""
+        return self.original_name.lower().endswith(".nd2")
+
     def fill_metadata(self, uploaded_file):
         """Compute name, size, type and SHA-256 by reading the upload in chunks
         (so a 2 GB file never has to fit in memory)."""

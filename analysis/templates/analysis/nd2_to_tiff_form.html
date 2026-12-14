@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Convert .nd2 to TIFF{% endblock %}
+{% block breadcrumbs %}<a href="{% url 'projects:list' %}">Projects</a><i class="bi bi-chevron-right mx-2"></i><a href="{{ experiment.project.get_absolute_url }}">{{ experiment.project.identifier }}</a><i class="bi bi-chevron-right mx-2"></i><a href="{{ experiment.get_absolute_url }}#analysis">{{ experiment.identifier }}</a><i class="bi bi-chevron-right mx-2"></i>Convert .nd2 to TIFF{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+<div class="col-xl-8">
+<div class="eln-card">
+  <div class="eln-card-header"><span><i class="bi bi-arrow-repeat me-1"></i>Convert .nd2 to TIFF · <span class="eln-id">{{ experiment.identifier }}</span> {{ experiment.title }}</span></div>
+  <form method="post" enctype="multipart/form-data" class="p-3" id="nd2-form">
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+
+    <div class="eln-section-title">1. Files to convert</div>
+    {% if form.inputs.field.queryset %}
+    <div class="mb-3">
+      <div class="form-label fw-medium">{{ form.inputs.label }}</div>
+      {% for box in form.inputs %}
+      <div class="form-check">{{ box.tag }}<label class="form-check-label" for="{{ box.id_for_label }}">{{ box.choice_label }}</label></div>
+      {% endfor %}
+      {% for e in form.inputs.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+    </div>
+    {% else %}<p class="small text-muted">No .nd2 file in this experiment yet: upload one below.</p>{% endif %}
+    {% include "field.html" with field=form.new_files %}
+
+    <div class="eln-section-title mt-3">2. Output</div>
+    {% for field in form %}{% if field.name == "multipage" or field.name == "per_channel" %}
+    <div class="form-check mb-2">{{ field }}<label class="form-check-label fw-medium" for="{{ field.id_for_label }}">{{ field.label }}</label>
+      <div class="form-text mt-0">{{ field.help_text }}</div></div>
+    {% endif %}{% endfor %}
+
+    <div class="eln-section-title mt-3">3. Context</div>
+    {% include "field.html" with field=form.prior_steps %}
+    {% include "field.html" with field=form.notes %}
+    <div class="form-check mb-3">{{ form.add_entry }}<label class="form-check-label" for="{{ form.add_entry.id_for_label }}">{{ form.add_entry.label }}</label></div>
+
+    <div class="d-flex gap-2 align-items-center">
+      <button class="btn btn-primary" type="submit" id="nd2-submit"><i class="bi bi-play-fill"></i> Convert</button>
+      <a class="btn btn-outline-secondary" href="{{ experiment.get_absolute_url }}#analysis">Cancel</a>
+      <span class="small text-muted d-none" id="nd2-wait"><span class="spinner-border spinner-border-sm me-1"></span>Uploading and converting, this can take a minute for large files...</span>
+    </div>
+  </form>
+</div>
+</div>
+
+<div class="col-xl-4">
+<div class="eln-card">
+  <div class="eln-card-header"><span>Settings always applied</span></div>
+  <div class="p-3 small">
+    <p class="text-muted">The same choices as the NIS-Elements export used in the lab, so the TIFFs are comparable.</p>
+    <table class="table table-sm settings-view mb-3"><tbody>
+      {% for key, value in fixed_settings %}<tr><th>{{ key }}</th><td>{{ value }}</td></tr>{% endfor %}
+    </tbody></table>
+    <p class="mb-1"><i class="bi bi-shield-check me-1"></i>Each output is a new file with its own checksum, linked to the .nd2 it came from. The original file is never changed.</p>
+    <p class="mb-0"><i class="bi bi-hdd me-1"></i>Files stay inside the ELN: no need to export to a slow shared drive.</p>
+  </div>
+</div>
+</div>
+</div>
+<script>
+document.getElementById("nd2-form").addEventListener("submit", () => {
+  document.getElementById("nd2-submit").disabled = true;
+  document.getElementById("nd2-wait").classList.remove("d-none");
+});
+</script>
+{% endblock %}

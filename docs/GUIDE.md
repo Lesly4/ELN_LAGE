@@ -1101,3 +1101,57 @@ of the text width) and `align` (`left`, `center`, `right`).
 Items inside the board use percentages, so they scale with the board.
 
 **Tests:** `test_board_size_and_alignment` in `FigureBoardTests`.
+
+## Step 30. Analysis tab: converting .nd2 microscope files to TIFF
+
+**Why:** after imaging, researchers converted every Nikon `.nd2` file to
+TIFF by hand in NIS-Elements (File > Save/Export to TIFF, multipage, keep
+bit depth, LUTs none, one mono image per channel), saved the result on a
+shared drive, and wrote nothing down about it. That step is slow, easy to do
+slightly differently each time, and leaves no trace of which TIFF came from
+which raw file. The Analysis tab makes it one click and records it.
+
+**What the researcher does:** Experiment > **Analysis** tab >
+**Convert .nd2 to TIFF**. Tick .nd2 files already in the experiment (or
+upload new ones), choose the outputs, describe steps done before (e.g.
+Denoise.ai at the university), press **Convert**. In the Files tab, an .nd2
+file also has a convert icon.
+
+**What the ELN does:**
+1. Reads the .nd2 with the `nd2` library (no NIS-Elements needed) and keeps
+   its metadata: dimensions, channel names, pixel size, bit depth, objective.
+2. Writes TIFFs with `tifffile` as ImageJ hyperstacks (axes TZCYX):
+   one multipage file with all channels and/or one mono file per channel.
+   Pixel values are copied unchanged (same bit depth, no LUT); the pixel size
+   and z-step are written in µm, so Fiji shows real distances.
+   A multi-point file (axis P) gives one set of files per position.
+3. Saves each TIFF as a normal file of the experiment (category
+   "Processed data", SHA-256 checksum).
+4. Records an **AnalysisRun**: settings, input metadata, software versions
+   (python, nd2, tifffile, numpy), who, when, how long, and a log.
+   **AnalysisOutput** links each TIFF to the .nd2 it came from (provenance).
+5. Optionally writes a "Protocol step" notebook entry with the files attached.
+
+**All or nothing:** if any file fails, the run is marked *Failed* with the
+reason in its log, and none of its TIFFs are kept (the uploaded .nd2 is kept).
+
+**Code:** new app `analysis/`: `converters.py` (pure Python, no Django),
+`services.py` (runs a workflow and records it), `models.py`, `views.py`,
+templates. JSON export 1.7 adds `analysis_runs` with input and output
+checksums, so the provenance can later go into an RO-Crate.
+
+**Limits (honest):**
+- The conversion runs inside the web request. Fine for files of a few
+  hundred MB; multi-GB files will need a background worker (e.g. Celery or
+  Django-Q) and a higher `ELN_MAX_UPLOAD_MB`.
+- The whole image is loaded in memory (RAM about the file size).
+- Denoise.ai is proprietary NIS-Elements software: it is recorded as a prior
+  step, not run by the ELN.
+- Tests use synthetic pixels instead of a real .nd2 file (none can be stored
+  in the public repository); try it once with a real file from the confocal.
+
+**Tests:** `analysis/tests.py` (converter: bit depth, axes order,
+calibration, positions, errors; workflow: provenance, entry, all-or-nothing,
+validation, permissions).
+
+**Install:** `pip install -r requirements.txt` then `python manage.py migrate`.
