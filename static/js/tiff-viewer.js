@@ -103,6 +103,8 @@
       zoomRange.value = toSlider(view.scale);
       $(".tv-zoom-value").textContent = `${view.scale >= 1 ? Math.round(view.scale * 100) : (view.scale * 100).toPrecision(2)}%`;
       scaleBar();
+      // Light up Reset once the display differs from the automatic one.
+      $(".tv-fit").classList.toggle("tv-changed", userZoomed);
     }
 
     function fit() {

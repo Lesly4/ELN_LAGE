@@ -1280,4 +1280,22 @@ and forth to the scale they want.
 - `static/css/eln.css`: `.tv-zoombox`, `.tv-zoom`, `.tv-zoom-range`.
 
 **Check it:** open View images, drag the slider: the % and the scale bar
-change together. Press "Fit" to go back.
+change together. Press "Reset" to go back.
+
+## Step 35. A Reset button for the image display
+
+**Why:** a click, a double-click (zoom x2) or a drag on the image can change
+the display by accident. Lesly asked for a clear way back to the automatic
+display.
+
+**What changed**
+
+- The old icon-only "Fit" button in the viewer header is now a labelled
+  **Reset** button (`.tv-fit`). It calls `fit()`: the whole image is shown,
+  as large as the frame allows, and centred.
+- `apply()` in `static/js/tiff-viewer.js` adds the class `tv-changed` to the
+  button while the display differs from the automatic one (`userZoomed`), so
+  the button turns yellow and tells the user they moved away from the normal
+  view.
+- Reset changes only the size and position. Channel, z-slice, max projection
+  and contrast stay as they are (contrast has its own "Auto" link).

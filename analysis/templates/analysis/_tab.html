@@ -100,7 +100,7 @@ fixed_settings, tiff_files, open_run, view_file; plus experiment and can_edit.
           {% for a in tiff_files %}<option value="{% url 'analysis:tiff_info' experiment.pk a.pk %}" data-id="{{ a.pk }}">{{ a.original_name }}</option>{% endfor %}
         </select>
         <div class="btn-group btn-group-sm">
-          <button class="btn btn-outline-light tv-fit" type="button" title="Fit to the frame"><i class="bi bi-aspect-ratio"></i></button>
+          <button class="btn btn-outline-light tv-fit" type="button" title="Reset the display: whole image, centred in the frame"><i class="bi bi-arrow-counterclockwise"></i> Reset</button>
           <button class="btn btn-outline-light tv-one" type="button" title="Actual pixels (1:1)">1:1</button>
           <button class="btn btn-outline-light tv-full" type="button" title="Full screen"><i class="bi bi-arrows-fullscreen"></i></button>
           <a class="btn btn-outline-light tv-download" title="Download the TIFF"><i class="bi bi-download"></i></a>

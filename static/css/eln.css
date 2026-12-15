@@ -529,3 +529,6 @@ button.tool-card:hover, button.tool-card:focus-visible { box-shadow: 0 6px 18px 
 .tool-back { padding-left: 0; text-decoration: none; margin-right: .5rem; }
 .run-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(22rem, 1fr)); gap: .8rem; align-items: start; }
 .run-grid .run-card { margin-bottom: 0; }
+
+/* Reset button of the image viewer: highlighted once the user zoomed or moved the image */
+.tiff-viewer .tv-fit.tv-changed { background: #f0b429; border-color: #f0b429; color: #1b1b1b; }
