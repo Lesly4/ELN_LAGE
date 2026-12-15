@@ -104,7 +104,8 @@ class ExperimentDetailView(LoginRequiredMixin, ExperimentAccessMixin, DetailView
         context["images"] = [a for a in attachments if a.is_previewable_image]
         context["upload_form"] = AttachmentUploadForm(experiment=experiment)
         context["equipment_used"] = experiment.equipment_used.select_related("equipment", "entry").prefetch_related("settings")
-        context["analysis_runs"] = experiment.analysis_runs.select_related("started_by", "entry").prefetch_related("inputs", "outputs")
+        from analysis.views import tab_context  # the Analysis tab gets its data from its own app
+        context.update(tab_context(self.request, experiment))
         return context
 
 

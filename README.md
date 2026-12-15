@@ -67,6 +67,9 @@ yet validated for regulated use (see [Limitations](#limitations)).
 - Every run is recorded: input checksums and metadata, settings, software
   versions, who and when, a log, and which TIFF came from which .nd2. An
   optional notebook entry is written with the TIFFs attached.
+- **Image viewer** in the same tab: look at any TIFF of the experiment without
+  downloading it (z-slices, max projection, channel overlay, contrast, zoom,
+  full screen, scale bar in µm).
 
 ### Export
 - **JSON** export of a whole experiment (machine-readable, versioned format).
@@ -108,7 +111,7 @@ source .venv/bin/activate        # 2. activate it (in every new terminal)
 pip install -r requirements.txt  # 3. install the dependencies
 python manage.py migrate         # 4. create or update the database tables
 python manage.py createsuperuser # 5. create the administrator account
-python manage.py test            # 6. optional: 145 tests should pass
+python manage.py test            # 6. optional: 150 tests should pass
 python manage.py runserver 8001  # 7. open http://127.0.0.1:8001/
 ```
 
@@ -180,5 +183,5 @@ Exact versions are pinned in `requirements.txt`.
 
 ## Learning guide
 
-`docs/GUIDE.md` explains each step (31 so far): what was built, why, which
+`docs/GUIDE.md` explains each step (33 so far): what was built, why, which
 files changed, and how to try it yourself.

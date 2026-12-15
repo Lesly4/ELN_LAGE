@@ -342,6 +342,11 @@ class Attachment(models.Model):
         """A Nikon microscope file that the Analysis tab can convert to TIFF."""
         return self.original_name.lower().endswith(".nd2")
 
+    @property
+    def is_tiff(self):
+        """A TIFF image that the Analysis tab viewer can show."""
+        return self.original_name.lower().endswith((".tif", ".tiff"))
+
     def fill_metadata(self, uploaded_file):
         """Compute name, size, type and SHA-256 by reading the upload in chunks
         (so a 2 GB file never has to fit in memory)."""

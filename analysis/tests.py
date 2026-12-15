@@ -110,7 +110,10 @@ class Nd2WorkflowTests(TestCase):
     def test_conversion_records_everything(self, _):
         response = self.post()
         run = AnalysisRun.objects.get()
-        self.assertRedirects(response, run.get_absolute_url())
+        first = run.outputs.first()
+        # Back to the Analysis tab, in the image viewer, on the first TIFF.
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, f"{self.experiment.get_absolute_url()}?tool=viewer&run={run.pk}&view={first.file_id}#analysis")
         self.assertEqual(run.status, "success")
         self.assertEqual(run.outputs.count(), 3)
         raw = Attachment.objects.get(category="raw_data")
@@ -128,14 +131,21 @@ class Nd2WorkflowTests(TestCase):
         self.assertEqual(entry.entry_type, "protocol")
         self.assertIn("Denoise.ai", entry.content)
         self.assertEqual(set(tiffs.values_list("entry", flat=True)), {entry.pk})
-        # Pages and export
-        page = self.client.get(run.get_absolute_url())
-        self.assertContains(page, "HuH7_ctrl_C1-DAPI.tif")
+        # Everything is on the experiment page: form, viewer, run with its outputs and details.
+        page = self.client.get(response.url)
+        self.assertContains(page, "Conversion finished: 3 TIFF files created")
+        self.assertContains(page, f'id="run-{run.pk}"')
+        self.assertContains(page, f'data-view-file="{first.file_id}"')
+        self.assertContains(page, f'data-initial="{first.file_id}"')
+        self.assertContains(page, "data-tiff-viewer")
         self.assertContains(page, "Denoise.ai")
-        self.assertNotContains(page, "run-log")  # no log block on a finished run
-        detail = self.client.get(self.experiment.get_absolute_url())
-        self.assertContains(detail, "Convert .nd2 to TIFF")
-        self.assertContains(detail, f"#{run.pk} Convert Nikon .nd2 to TIFF")
+        self.assertContains(page, 'data-initial-tool="viewer"')
+        for tool in ("convert", "viewer", "history"):  # the cards of the toolbox and their panels
+            self.assertContains(page, f'data-open-tool="{tool}"')
+            self.assertContains(page, f'data-tool-panel="{tool}"')
+        self.assertNotContains(page, "run-log")
+        self.assertRedirects(self.client.get(reverse("analysis:run_detail", args=[self.experiment.pk, run.pk])),
+                             run.get_absolute_url(), fetch_redirect_response=False)
         data = json.loads(self.client.get(reverse("experiments:export", args=[self.experiment.pk, "json"])).content)
         exported = data["analysis_runs"][0]
         self.assertEqual(len(exported["outputs"]), 3)
@@ -177,25 +187,26 @@ class Nd2WorkflowTests(TestCase):
         self.assertEqual(sorted(p.name.split("_", 1)[1] for p in out_dir.iterdir()), ["a.nd2", "b.nd2"])
 
     def test_form_validation(self):
-        response = self.client.post(self.url, {"new_files": SimpleUploadedFile("notes.txt", b"x"), "multipage": "on"})
+        response = self.client.post(self.url, {"new_files": SimpleUploadedFile("notes.txt", b"x"), "multipage": "on"}, follow=True)
         self.assertContains(response, "Only .nd2 files can be converted")
-        response = self.client.post(self.url, {"new_files": SimpleUploadedFile("a.nd2", b"x")})
+        response = self.client.post(self.url, {"new_files": SimpleUploadedFile("a.nd2", b"x")}, follow=True)
         self.assertContains(response, "Choose at least one kind of TIFF output")
-        response = self.client.post(self.url, {"multipage": "on"})
+        response = self.client.post(self.url, {"multipage": "on"}, follow=True)
         self.assertContains(response, "Choose at least one .nd2 file")
         self.assertFalse(AnalysisRun.objects.exists())
 
-    def test_files_tab_offers_conversion_for_nd2(self):
-        self.post(multipage="", per_channel="")  # invalid form: nothing saved
+    def test_files_tab_offers_conversion_and_viewer(self):
         attachment = Attachment(experiment=self.experiment, uploaded_by=self.user, category="raw_data")
         attachment.fill_metadata(SimpleUploadedFile("z.nd2", b"x"))
         attachment.file.save("z.nd2", SimpleUploadedFile("z.nd2", b"x"), save=False)
         attachment.save()
         page = self.client.get(self.experiment.get_absolute_url())
         self.assertContains(page, f"{self.url}?file={attachment.pk}")
-        form = self.client.get(f"{self.url}?file={attachment.pk}")
-        self.assertContains(form, f'value="{attachment.pk}"')
-        self.assertContains(form, "checked")
+        # The old form address now opens the form inside the tab, with the file ticked.
+        response = self.client.get(f"{self.url}?file={attachment.pk}", follow=True)
+        self.assertContains(response, f'value="{attachment.pk}"')
+        self.assertContains(response, "checked")
+        self.assertContains(response, 'data-initial-tool="convert"')
 
     @mock.patch("analysis.converters.read_nd2", side_effect=lambda path: fake_image())
     def test_permissions(self, _):
@@ -205,11 +216,16 @@ class Nd2WorkflowTests(TestCase):
         ProjectMembership.objects.create(project=self.experiment.project, user=viewer, role="viewer")
         self.client.force_login(viewer)
         self.assertEqual(self.client.get(self.url).status_code, 403)
-        self.assertEqual(self.client.get(run.get_absolute_url()).status_code, 200)
-        self.assertNotContains(self.client.get(self.experiment.get_absolute_url()), self.url)
+        self.assertEqual(self.client.post(self.url, {"multipage": "on"}).status_code, 403)
+        page = self.client.get(run.get_absolute_url())
+        self.assertNotContains(page, self.url)  # no conversion form for viewers
+        self.assertContains(page, "data-tiff-viewer")  # but they can look at the images
+        tiff = run.outputs.first().file
+        self.assertEqual(self.client.get(reverse("analysis:tiff_info", args=[self.experiment.pk, tiff.pk])).status_code, 200)
         stranger = User.objects.create_user("sam", password="pw-test-123")
         self.client.force_login(stranger)
         self.assertEqual(self.client.get(run.get_absolute_url()).status_code, 404)
+        self.assertEqual(self.client.get(reverse("analysis:tiff_plane", args=[self.experiment.pk, tiff.pk])).status_code, 404)
 
 
 class CheckConversionCommandTests(TestCase):
@@ -252,3 +268,84 @@ class CheckConversionCommandTests(TestCase):
         tifffile.imwrite(path, data, imagej=True, metadata={"axes": "ZYX"})
         with self.assertRaises(CommandError):
             self.call()
+
+
+class TiffViewerTests(TestCase):
+    """The viewer engine (analysis/tiffview.py) and its two URLs."""
+
+    def setUp(self):
+        self.media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.media, True)
+        media_override = override_settings(MEDIA_ROOT=self.media)
+        media_override.enable()
+        self.addCleanup(media_override.disable)
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.user = User.objects.create_user("vera", password="pw-test-123")
+        self.client.force_login(self.user)
+        self.experiment = Experiment.objects.create(project=default_project(), title="V", responsible=self.user, created_by=self.user)
+        self.image = fake_image(axes="ZCYX", shape=(4, 2, 30, 40))
+        self.paths = converters.nd2_to_tiff(self.image, self.tmp, "stack")
+
+    def attach(self, path):
+        a = Attachment(experiment=self.experiment, uploaded_by=self.user, category="processed")
+        with open(path, "rb") as handle:
+            from django.core.files import File
+            f = File(handle, name=Path(path).name)
+            a.fill_metadata(f)
+            a.file.save(Path(path).name, f, save=False)
+        a.save()
+        return a
+
+    def test_describe_hyperstack(self):
+        from . import tiffview
+        info = tiffview.describe(self.paths[0].path)
+        self.assertEqual((info["z"], info["c"], info["t"], info["width"], info["height"]), (4, 2, 1, 40, 30))
+        self.assertEqual(info["channels"], ["DAPI", "WGA 488"])
+        self.assertAlmostEqual(info["pixel_size_um"], 0.21, places=4)
+        self.assertEqual(tiffview.describe(self.paths[2].path)["channels"], ["WGA 488"])
+
+    def test_read_plane_and_projection(self):
+        from . import tiffview
+        path = self.paths[0].path
+        self.assertTrue(np.array_equal(tiffview.read_plane(path, z=2, c=1), self.image.array[2, 1]))
+        self.assertTrue(np.array_equal(tiffview.read_plane(path, c=0, project=True), self.image.array[:, 0].max(axis=0)))
+        self.assertTrue(np.array_equal(tiffview.read_plane(path, z=99, c=9), self.image.array[3, 1]))  # clamped
+
+    def test_generic_and_rgb_tiffs(self):
+        from . import tiffview
+        stack = np.arange(3 * 20 * 25, dtype="uint16").reshape(3, 20, 25)
+        tifffile.imwrite(self.tmp / "plain.tif", stack)
+        info = tiffview.describe(self.tmp / "plain.tif")
+        self.assertEqual((info["z"], info["c"]), (3, 1))
+        self.assertTrue(np.array_equal(tiffview.read_plane(self.tmp / "plain.tif", z=1), stack[1]))
+        rgb = np.zeros((20, 25, 3), "uint8")
+        tifffile.imwrite(self.tmp / "rgb.tif", rgb, photometric="rgb")
+        self.assertTrue(tiffview.describe(self.tmp / "rgb.tif")["rgb"])
+        png, _ = tiffview.render_png(self.tmp / "rgb.tif")
+        self.assertTrue(png.startswith(b"\x89PNG"))
+
+    def test_info_and_plane_urls(self):
+        from PIL import Image as PILImage
+        a = self.attach(self.paths[0].path)
+        info = self.client.get(reverse("analysis:tiff_info", args=[self.experiment.pk, a.pk])).json()
+        self.assertEqual(info["c"], 2)
+        self.assertEqual(info["name"], "stack.tif")
+        for query in ["", "?c=1&z=2", "?mip=1&c=all", "?lo=5&hi=95&size=20", "?c=bad&z=x"]:
+            response = self.client.get(info["plane"] + query)
+            self.assertEqual(response["Content-Type"], "image/png", query)
+            image = PILImage.open(__import__("io").BytesIO(response.content))
+            self.assertEqual(image.mode, "RGB" if "c=1" not in query else "L", query)
+        small = PILImage.open(__import__("io").BytesIO(self.client.get(info["plane"] + "?size=20").content))
+        self.assertEqual(max(small.size), 20)
+
+    def test_only_tiff_files_and_page_link(self):
+        a = self.attach(self.paths[1].path)
+        other = Attachment(experiment=self.experiment, uploaded_by=self.user, category="raw_data")
+        other.fill_metadata(SimpleUploadedFile("x.nd2", b"x"))
+        other.file.save("x.nd2", SimpleUploadedFile("x.nd2", b"x"), save=False)
+        other.save()
+        self.assertEqual(self.client.get(reverse("analysis:tiff_info", args=[self.experiment.pk, other.pk])).status_code, 404)
+        page = self.client.get(self.experiment.get_absolute_url())
+        self.assertContains(page, f'?view={a.pk}#analysis')  # eye icon in the Files tab
+        self.assertContains(page, "stack_C1-DAPI.tif</option>")

@@ -14,7 +14,6 @@ which file, processed how, with which software versions, by whom and when.
 
 from django.conf import settings
 from django.db import models
-from django.urls import reverse
 
 
 class AnalysisRun(models.Model):
@@ -53,7 +52,8 @@ class AnalysisRun(models.Model):
         return f"{self.get_workflow_display()} ({self.started_at:%Y-%m-%d %H:%M})"
 
     def get_absolute_url(self):
-        return reverse("analysis:run_detail", args=[self.experiment_id, self.pk])
+        """The run, opened inside the Analysis tab of its experiment."""
+        return f"{self.experiment.get_absolute_url()}?tool=history&run={self.pk}#analysis"
 
     @property
     def duration_seconds(self):

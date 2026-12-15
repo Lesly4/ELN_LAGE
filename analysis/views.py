@@ -1,84 +1,178 @@
-"""Views of the analysis app. Every view is scoped to one experiment (pk)."""
+"""Views of the analysis app.
+
+Everything is shown in ONE place: the Analysis tab of the experiment page
+(template analysis/_tab.html, data from tab_context()). The views below only
+receive the conversion form and serve the image viewer; they never render a
+page of their own.
+"""
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
-from django.views.generic import DetailView, FormView
+from django.urls import reverse
+from django.views import View
 
 from experiments.models import Attachment, Experiment
 from projects.permissions import ExperimentAccessMixin, Role
 
+from . import tiffview
 from .forms import Nd2ToTiffForm
 from .models import AnalysisRun
 from .services import FIXED_LABELS, FIXED_SETTINGS, run_nd2_to_tiff
 
+TIFF_SUFFIXES = (".tif", ".tiff")
+TOOLS = ("convert", "viewer", "history")  # the cards of the Analysis tab
 
-class Nd2ToTiffView(LoginRequiredMixin, ExperimentAccessMixin, FormView):
+
+def tiff_files(experiment):
+    return [a for a in experiment.attachments.active().order_by("-uploaded_at")
+            if a.original_name.lower().endswith(TIFF_SUFFIXES)]
+
+
+def tab_context(request, experiment):
+    """Everything the Analysis tab needs (called by the experiment page)."""
+    runs = list(experiment.analysis_runs.select_related("started_by", "entry")
+                .prefetch_related("inputs", "outputs__file", "outputs__source"))
+    for run in runs:
+        run.failure = next((line.split("FAILED", 1)[1].lstrip(": ").removeprefix("(unexpected error)").strip()
+                            for line in run.log.splitlines() if "FAILED" in line), "")
+        run.input_rows = [(a, run.input_info.get(str(a.pk), {})) for a in run.inputs.all()]
+    convert = request.GET.get("convert", "")
+    open_run = request.GET.get("run", "")
+    view_file = request.GET.get("view", "")
+    # Which tool to open directly (otherwise the grid of tools is shown).
+    tool = request.GET.get("tool", "")
+    if tool not in TOOLS:
+        tool = "convert" if convert.isdigit() else "viewer" if view_file.isdigit() else "history" if open_run.isdigit() else ""
+    return {
+        "tool": tool,
+        "analysis_runs": runs,
+        "nd2_form": Nd2ToTiffForm(experiment=experiment, initial={"inputs": [int(convert)]} if convert.isdigit() else None),
+        "fixed_settings": [(FIXED_LABELS[k], v) for k, v in FIXED_SETTINGS.items()],
+        "tiff_files": tiff_files(experiment),
+        "open_run": int(open_run) if open_run.isdigit() else None,
+        "view_file": view_file if view_file.isdigit() else "",
+    }
+
+
+def tab_url(experiment, **params):
+    query = "&".join(f"{k}={v}" for k, v in params.items())
+    return f"{experiment.get_absolute_url()}{'?' + query if query else ''}#analysis"
+
+
+class Nd2ToTiffView(LoginRequiredMixin, ExperimentAccessMixin, View):
+    """Receives the conversion form of the Analysis tab, then goes back to the tab."""
+
     required_role = Role.EDITOR
-    form_class = Nd2ToTiffForm
-    template_name = "analysis/nd2_to_tiff_form.html"
 
-    def dispatch(self, request, *args, **kwargs):
-        self.experiment = get_object_or_404(Experiment, pk=kwargs["pk"])
-        return super().dispatch(request, *args, **kwargs)
+    def get(self, request, pk):
+        experiment = get_object_or_404(Experiment, pk=pk)
+        file_id = request.GET.get("file", "")
+        return redirect(tab_url(experiment, convert=file_id) if file_id.isdigit() else tab_url(experiment, tool="convert"))
 
-    def get_form_kwargs(self):
-        kwargs = super().get_form_kwargs()
-        kwargs["experiment"] = self.experiment
-        return kwargs
-
-    def get_initial(self):
-        # ?file=<id> pre-ticks a file (link from the Files tab).
-        file_id = self.request.GET.get("file", "")
-        return {"inputs": [int(file_id)]} if file_id.isdigit() else {}
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context["experiment"] = self.experiment
-        context["fixed_settings"] = [(FIXED_LABELS[k], v) for k, v in FIXED_SETTINGS.items()]
-        return context
-
-    def form_valid(self, form):
+    def post(self, request, pk):
+        experiment = get_object_or_404(Experiment, pk=pk)
+        form = Nd2ToTiffForm(request.POST, request.FILES, experiment=experiment)
+        if not form.is_valid():
+            for errors in form.errors.values():
+                for error in errors:
+                    messages.error(request, error)
+            return redirect(tab_url(experiment, tool="convert"))
         data = form.cleaned_data
         inputs = list(data["inputs"])
         for uploaded in data["new_files"]:  # new raw files are kept even if conversion fails
             attachment = Attachment(
-                experiment=self.experiment, category=Attachment.Category.RAW_DATA,
-                description="Microscope file (.nd2) uploaded for conversion", uploaded_by=self.request.user,
+                experiment=experiment, category=Attachment.Category.RAW_DATA,
+                description="Microscope file (.nd2) uploaded for conversion", uploaded_by=request.user,
             )
             attachment.fill_metadata(uploaded)
             attachment.file.save(uploaded.name, uploaded, save=False)
             attachment.save()
             inputs.append(attachment)
         run = run_nd2_to_tiff(
-            self.experiment, self.request.user, inputs, data["multipage"], data["per_channel"],
+            experiment, request.user, inputs, data["multipage"], data["per_channel"],
             prior_steps=data["prior_steps"], notes=data["notes"], add_entry=data["add_entry"],
         )
         if run.status == AnalysisRun.Status.SUCCESS:
-            messages.success(self.request, f"Conversion finished: {run.outputs.count()} TIFF files created.")
-        else:
-            messages.error(self.request, "The conversion failed. The log below says why; no TIFF was kept.")
-        return redirect(run.get_absolute_url())
+            messages.success(request, f"Conversion finished: {run.outputs.count()} TIFF files created. The first one is shown in the viewer.")
+            first = run.outputs.first()
+            return redirect(tab_url(experiment, tool="viewer", run=run.pk, view=first.file_id if first else ""))
+        messages.error(request, "The conversion failed; no TIFF was kept. The reason is shown in the run.")
+        return redirect(tab_url(experiment, tool="history", run=run.pk))
 
 
-class RunDetailView(LoginRequiredMixin, ExperimentAccessMixin, DetailView):
-    template_name = "analysis/run_detail.html"
-    context_object_name = "run"
-    pk_url_kwarg = "child_pk"
+class RunDetailView(LoginRequiredMixin, ExperimentAccessMixin, View):
+    """Old address of a run page: the run now opens inside the Analysis tab."""
 
-    def get_queryset(self):
-        return (AnalysisRun.objects.filter(experiment_id=self.kwargs["pk"], experiment__is_deleted=False)
-                .select_related("experiment__project", "started_by", "entry")
-                .prefetch_related("inputs", "outputs__file", "outputs__source"))
+    def get(self, request, pk, child_pk):
+        run = get_object_or_404(AnalysisRun, pk=child_pk, experiment_id=pk, experiment__is_deleted=False)
+        return redirect(tab_url(run.experiment, tool="history", run=run.pk))
 
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        run = self.object
-        context["experiment"] = run.experiment
-        # Group outputs by source file for the table.
-        groups = {}
-        for out in run.outputs.all():
-            groups.setdefault(out.source, []).append(out)
-        context["output_groups"] = groups.items()
-        context["input_rows"] = [(a, run.input_info.get(str(a.pk), {})) for a in run.inputs.all()]
-        return context
+
+# ---------------------------------------------------------------------------
+# Image viewer (TIFF files of the experiment, shown in the page)
+# ---------------------------------------------------------------------------
+
+
+class TiffMixin(LoginRequiredMixin, ExperimentAccessMixin):
+    required_role = Role.VIEWER
+
+    def tiff(self, pk, file_pk):
+        attachment = get_object_or_404(Attachment.objects.active(), pk=file_pk, experiment_id=pk,
+                                       experiment__is_deleted=False)
+        if not attachment.original_name.lower().endswith(TIFF_SUFFIXES):
+            raise Http404("Only TIFF files can be shown in the viewer.")
+        return attachment
+
+
+def _int(request, name, default=0):
+    value = request.GET.get(name, "")
+    return int(value) if value.lstrip("-").isdigit() else default
+
+
+def _float(request, name, default, low, high):
+    try:
+        return min(max(float(request.GET.get(name, default)), low), high)
+    except ValueError:
+        return default
+
+
+class TiffInfoView(TiffMixin, View):
+    def get(self, request, pk, file_pk):
+        attachment = self.tiff(pk, file_pk)
+        try:
+            info = tiffview.describe(attachment.file.path)
+        except tiffview.ViewError as exc:
+            return JsonResponse({"error": str(exc)}, status=400)
+        info.update({
+            "name": attachment.original_name,
+            "size": attachment.size,
+            "download": reverse("experiments:attachment_download", args=[pk, attachment.pk]),
+            "plane": reverse("analysis:tiff_plane", args=[pk, attachment.pk]),
+        })
+        return JsonResponse(info)
+
+
+class TiffPlaneView(TiffMixin, View):
+    """One plane as PNG. ?z=&t=&c=all|<n>&mip=1&lo=&hi=&size="""
+
+    def get(self, request, pk, file_pk):
+        attachment = self.tiff(pk, file_pk)
+        channel = request.GET.get("c", "all")
+        if channel != "all" and not channel.isdigit():
+            channel = "all"
+        try:
+            png, limits = tiffview.render_png(
+                attachment.file.path, z=_int(request, "z"), t=_int(request, "t"), channel=channel,
+                project=request.GET.get("mip") == "1",
+                low_pct=_float(request, "lo", 0.1, 0, 50), high_pct=_float(request, "hi", 99.9, 50, 100),
+                max_side=_int(request, "size", 1600),
+            )
+        except tiffview.ViewError as exc:
+            return JsonResponse({"error": str(exc)}, status=400)
+        response = HttpResponse(png, content_type="image/png")
+        response["X-Display-Range"] = ";".join(f"{lo:g}-{hi:g}" for lo, hi in limits)
+        # The file never changes (checksum), so the same view can be cached by the browser.
+        response["Cache-Control"] = "private, max-age=86400"
+        return response

@@ -1196,3 +1196,88 @@ checksum identical to `sha256sum`, conversion run finished.
   the request; its default of 30 s would stop large conversions.
 - RAM: the converter loads the whole image (about the file size). For files
   of several GB, plan a background worker (next step) and enough memory.
+
+## Step 32. One-page Analysis tab and a TIFF viewer in the notebook
+
+**Why:** the Analysis tab opened separate pages (form, run page), and to see
+a TIFF the researcher had to download it and open Fiji on their computer.
+Lesly asked for one single interface, with the images visible in the ELN.
+
+**Layout (everything in `analysis/templates/analysis/_tab.html`):**
+- **Convert .nd2 to TIFF** button: the form folds open in place (Bootstrap
+  collapse). After the conversion the page comes back to the tab, opens the
+  run and shows its first TIFF in the viewer (`?run=<id>&view=<file>#analysis`).
+- **Image viewer** (left): choose any TIFF of the experiment.
+- **Analysis history** (right): one card per run, with a button per output
+  (eye icon: show it in the viewer) and **Details** (input metadata,
+  settings, software, duration). A failed run shows why.
+- Old addresses still work: the run page and the form page redirect to the tab.
+  In the Files tab, TIFF files have an eye icon that opens them in the viewer.
+
+**How the viewer works:** browsers cannot display 16-bit, multi-channel
+z-stacks. `analysis/tiffview.py` reads only the pages needed (one plane, or
+all z planes for a **max projection**), applies a contrast window (black and
+white points as percentiles, "Auto" = 0.1-99.9 %), colours channels for the
+**overlay** (green, magenta, blue...), and returns a PNG. Two URLs:
+`/<pk>/files/<file>/tiff/` (JSON: dimensions, channels, pixel size) and
+`.../tiff/plane/?z=&t=&c=all|n&mip=1&lo=&hi=&size=`. `static/js/tiff-viewer.js`
+does zoom (mouse wheel, double-click), pan (drag), 1:1, fit, full screen and a
+**scale bar** in µm from the calibration written by the converter. Images are
+sent at most 1600 px wide until you zoom in, then at full resolution.
+
+**Important:** the viewer is for looking, not measuring. The PNG is 8-bit and
+contrast-stretched; measurements must use the TIFF itself (e.g. in Fiji or a
+future analysis workflow).
+
+**Tests:** `TiffViewerTests` (plane reading, projection, generic and RGB
+TIFFs, URLs, only TIFFs) and updated workflow tests. 150 tests.
+
+## Step 33. The Analysis tab as a toolbox (grid of tool cards)
+
+**Why:** more steps of the image-analysis workflow will be added. Lesly asked
+for the organisation of online tool sites: a grid of boxes, each with an
+icon, a name and a one-line description, and clicking a box opens only that
+tool.
+
+**How it works:**
+- Home of the tab = `.tool-grid` of `.tool-card`s: **Convert .nd2 to TIFF**
+  (editors only), **View images**, **Analysis history**, and a dashed
+  "Next analysis steps" box that reserves the place for the coming steps.
+- Each tool is a `<section data-tool-panel="...">` in the same page, hidden
+  until its card is clicked (`static/js/analysis-tools.js`). A link
+  "All analysis tools" goes back to the grid. No page reload, no separate pages.
+- The open tool is kept in the address: `?tool=convert|viewer|history#analysis`,
+  so reloads, redirects after a conversion (to the viewer) and links from the
+  Files tab (eye icon -> viewer, convert icon -> conversion) open the right tool.
+- The viewer loads its image only when its tool is visible (it needs its size).
+
+**Adding a new step later:** add a card in the grid (`data-open-tool="name"`),
+a panel `<section data-tool-panel="name">`, and the name to `TOOLS` in
+`analysis/views.py`.
+
+## Step 34. A zoom slider next to the scale bar
+
+**Why:** the mouse wheel was the only fine zoom control. Lesly asked for a
+slider ("cursor") next to the scale bar, so the experimentalist can move back
+and forth to the scale they want.
+
+**What changed**
+
+- `analysis/templates/analysis/_tab.html`: the bottom-right corner of the
+  viewer is now a `.tv-zoombox`: minus button, range input, plus button, the
+  zoom in %, and the scale bar under it.
+- `static/js/tiff-viewer.js`:
+  - The slider is **logarithmic** (`toSlider` / `fromSlider`): going from
+    10% to 20% takes the same slider distance as 200% to 400%. A linear
+    slider would make small zooms hard to set.
+  - Zoom range 2% to 1600%. Slider, buttons (x1.25) and mouse wheel all call
+    the same code, so they stay in sync, and the scale bar updates.
+  - Slider and buttons zoom around the centre of the frame; the wheel zooms
+    around the mouse pointer.
+  - Fix: the image is fitted again when the frame changes size (a
+    `ResizeObserver`), unless the user already zoomed or panned. Before, the
+    image could stay tiny when the viewer opened in a hidden panel.
+- `static/css/eln.css`: `.tv-zoombox`, `.tv-zoom`, `.tv-zoom-range`.
+
+**Check it:** open View images, drag the slider: the % and the scale bar
+change together. Press "Fit" to go back.

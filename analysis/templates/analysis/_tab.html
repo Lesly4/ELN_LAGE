@@ -1,43 +1,205 @@
-{# Analysis tab of the experiment page. Context: analysis_runs, experiment, can_edit #}
-<div class="panel-toolbar">
-  <span class="text-muted small">Processing of the experiment's data, recorded step by step: inputs, settings, software versions and results.</span>
-</div>
+{% comment %}
+Analysis tab, organised like a toolbox: the home view is a grid of tool cards
+(icon, name, one-line description). Clicking a card shows ONLY that tool, with
+a link back to all tools. To add a workflow step later: add a card in the grid
+and a matching <section data-tool-panel="..."> below.
+Context from analysis.views.tab_context(): analysis_runs, nd2_form, tool,
+fixed_settings, tiff_files, open_run, view_file; plus experiment and can_edit.
+{% endcomment %}
+<div class="analysis-tools" data-analysis-tools data-initial-tool="{{ tool }}">
 
-{% if can_edit %}
-<div class="eln-section-title mb-2">Start an analysis</div>
-<div class="workflow-grid mb-4">
-  <a class="workflow-card" href="{% url 'analysis:nd2_to_tiff' experiment.pk %}">
-    <i class="bi bi-arrow-repeat"></i>
-    <div><div class="fw-semibold">Convert .nd2 to TIFF</div>
-    <div class="small text-muted">Nikon confocal files to multipage and per-channel TIFF, bit depth kept, ready for Fiji.</div></div>
-  </a>
-  <div class="workflow-card disabled" title="Not available yet">
-    <i class="bi bi-bounding-box-circles"></i>
-    <div><div class="fw-semibold">More workflows later</div>
-    <div class="small text-muted">E.g. counting structures or measuring intensities, run the same traceable way.</div></div>
+  {# ================= Home: the grid of tools ================= #}
+  <div class="tool-grid" data-tool-home>
+    {% if can_edit %}
+    <button type="button" class="tool-card" data-open-tool="convert">
+      <span class="tool-icon tool-icon-convert"><i class="bi bi-file-earmark-binary"></i><i class="bi bi-arrow-right-short"></i><i class="bi bi-file-earmark-image"></i></span>
+      <span class="tool-title">Convert .nd2 to TIFF</span>
+      <span class="tool-text">Turn Nikon confocal files into multipage and per-channel TIFF, bit depth kept, pixel size in µm. Ready for Fiji.</span>
+    </button>
+    {% endif %}
+    <button type="button" class="tool-card" data-open-tool="viewer">
+      <span class="tool-icon tool-icon-viewer"><i class="bi bi-eye"></i></span>
+      <span class="tool-title">View images</span>
+      <span class="tool-text">Look at the TIFF files of this experiment without downloading them: z-slices, channels, max projection, zoom.</span>
+      <span class="tool-count">{{ tiff_files|length }} TIFF file{{ tiff_files|length|pluralize }}</span>
+    </button>
+    <button type="button" class="tool-card" data-open-tool="history">
+      <span class="tool-icon tool-icon-history"><i class="bi bi-clock-history"></i></span>
+      <span class="tool-title">Analysis history</span>
+      <span class="tool-text">Every processing run with its input files, settings, software versions and results, for reproducibility.</span>
+      <span class="tool-count">{{ analysis_runs|length }} run{{ analysis_runs|length|pluralize }}</span>
+    </button>
+    <div class="tool-card tool-card-soon" aria-disabled="true">
+      <span class="tool-icon tool-icon-soon"><i class="bi bi-plus-lg"></i></span>
+      <span class="tool-title">Next analysis steps</span>
+      <span class="tool-text">The following steps of the image-analysis workflow will appear here as new boxes.</span>
+      <span class="tool-count">Coming later</span>
+    </div>
   </div>
-</div>
-{% endif %}
 
-<div class="eln-section-title mb-2">Analysis history</div>
-{% if analysis_runs %}
-<div class="table-responsive">
-<table class="table eln-table">
-  <thead><tr><th>Run</th><th>Inputs</th><th>Outputs</th><th>Started</th><th>Status</th></tr></thead>
-  <tbody>
-  {% for run in analysis_runs %}
-    <tr>
-      <td><a href="{{ run.get_absolute_url }}" class="fw-semibold text-decoration-none">#{{ run.pk }} {{ run.get_workflow_display }}</a>
-        {% if run.entry and not run.entry.is_deleted %}<div class="small"><a href="#entry-{{ run.entry.pk }}" class="text-decoration-none" onclick="bootstrap.Tab.getOrCreateInstance(document.querySelector('[data-bs-target=&quot;#notebook&quot;]')).show()"><i class="bi bi-journal-text me-1"></i>notebook entry</a></div>{% endif %}</td>
-      <td class="small">{% for a in run.inputs.all %}{{ a.original_name }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</td>
-      <td class="small">{{ run.outputs.all|length }} file{{ run.outputs.all|length|pluralize }}</td>
-      <td class="small text-nowrap">{{ run.started_at|date:"Y-m-d H:i" }}<br><span class="text-muted">{{ run.started_by }}</span></td>
-      <td>{% if run.status == "success" %}<span class="badge text-bg-success">Finished</span>{% else %}<span class="badge text-bg-danger">Failed</span>{% endif %}</td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
+  {# ================= Tool: conversion ================= #}
+  {% if can_edit %}
+  <section class="tool-panel" data-tool-panel="convert" hidden>
+    <div class="tool-panel-header">
+      <button type="button" class="btn btn-link tool-back" data-tool-back><i class="bi bi-arrow-left"></i> All analysis tools</button>
+      <span class="tool-icon tool-icon-convert small-icon"><i class="bi bi-arrow-repeat"></i></span>
+      <h2>Convert .nd2 to TIFF</h2>
+    </div>
+  <form method="post" enctype="multipart/form-data" action="{% url 'analysis:nd2_to_tiff' experiment.pk %}" class="analysis-form"
+        data-upload-progress="Upload complete. Converting to TIFF, this can take a few minutes for large files...">
+    {% csrf_token %}
+    <div class="row g-4">
+      <div class="col-lg-7">
+        <div class="eln-section-title">Files to convert</div>
+        {% if nd2_form.inputs.field.queryset %}
+          {% for box in nd2_form.inputs %}
+          <div class="form-check">{{ box.tag }}<label class="form-check-label" for="{{ box.id_for_label }}">{{ box.choice_label }}</label></div>
+          {% endfor %}
+          <div class="small text-muted mt-1 mb-2">or upload new ones:</div>
+        {% endif %}
+        {{ nd2_form.new_files }}
+        <div class="form-text mb-3">{{ nd2_form.new_files.help_text }}</div>
+
+        <div class="eln-section-title">Output</div>
+        <div class="form-check">{{ nd2_form.multipage }}<label class="form-check-label" for="{{ nd2_form.multipage.id_for_label }}">{{ nd2_form.multipage.label }}</label>
+          <div class="form-text mt-0">{{ nd2_form.multipage.help_text }}</div></div>
+        <div class="form-check mb-3">{{ nd2_form.per_channel }}<label class="form-check-label" for="{{ nd2_form.per_channel.id_for_label }}">{{ nd2_form.per_channel.label }}</label>
+          <div class="form-text mt-0">{{ nd2_form.per_channel.help_text }}</div></div>
+      </div>
+      <div class="col-lg-5">
+        <div class="eln-section-title">Context</div>
+        <label class="form-label small fw-medium" for="{{ nd2_form.prior_steps.id_for_label }}">{{ nd2_form.prior_steps.label }}</label>
+        {{ nd2_form.prior_steps }}
+        <div class="form-text mb-2">{{ nd2_form.prior_steps.help_text }}</div>
+        <label class="form-label small fw-medium" for="{{ nd2_form.notes.id_for_label }}">Notes</label>
+        {{ nd2_form.notes }}
+        <div class="form-check mt-2">{{ nd2_form.add_entry }}<label class="form-check-label" for="{{ nd2_form.add_entry.id_for_label }}">{{ nd2_form.add_entry.label }}</label></div>
+        <details class="small text-muted mt-2"><summary>Settings always applied</summary>
+          <ul class="mb-0 ps-3 mt-1">{% for key, value in fixed_settings %}<li><strong>{{ key }}:</strong> {{ value }}</li>{% endfor %}</ul>
+        </details>
+      </div>
+    </div>
+    <div class="d-flex gap-2 align-items-center mt-2">
+      <button class="btn btn-primary" type="submit"><i class="bi bi-play-fill"></i> Convert</button>
+    </div>
+  </form>
+  </section>
+  {% endif %}
+
+  {# ================= Tool: image viewer ================= #}
+  <section class="tool-panel" data-tool-panel="viewer" hidden>
+    <div class="tool-panel-header">
+      <button type="button" class="btn btn-link tool-back" data-tool-back><i class="bi bi-arrow-left"></i> All analysis tools</button>
+      <span class="tool-icon tool-icon-viewer small-icon"><i class="bi bi-eye"></i></span>
+      <h2>View images</h2>
+    </div>
+    <div class="tiff-viewer" data-tiff-viewer data-initial="{{ view_file }}">
+      {% if tiff_files %}
+      <div class="tv-header">
+        <select class="form-select form-select-sm tv-file" aria-label="TIFF file to show">
+          {% for a in tiff_files %}<option value="{% url 'analysis:tiff_info' experiment.pk a.pk %}" data-id="{{ a.pk }}">{{ a.original_name }}</option>{% endfor %}
+        </select>
+        <div class="btn-group btn-group-sm">
+          <button class="btn btn-outline-light tv-fit" type="button" title="Fit to the frame"><i class="bi bi-aspect-ratio"></i></button>
+          <button class="btn btn-outline-light tv-one" type="button" title="Actual pixels (1:1)">1:1</button>
+          <button class="btn btn-outline-light tv-full" type="button" title="Full screen"><i class="bi bi-arrows-fullscreen"></i></button>
+          <a class="btn btn-outline-light tv-download" title="Download the TIFF"><i class="bi bi-download"></i></a>
+        </div>
+      </div>
+      <div class="tv-stage">
+        <img class="tv-image" alt="Selected TIFF plane" draggable="false">
+        <div class="tv-zoombox">
+          <div class="tv-zoom">
+            <button type="button" class="tv-zoom-out" title="Zoom out"><i class="bi bi-dash-lg"></i></button>
+            <input type="range" class="tv-zoom-range" min="0" max="1000" step="1" value="0" aria-label="Zoom">
+            <button type="button" class="tv-zoom-in" title="Zoom in"><i class="bi bi-plus-lg"></i></button>
+            <span class="tv-zoom-value">100%</span>
+          </div>
+          <div class="tv-scalebar"><div class="tv-scalebar-line"></div><span></span></div>
+        </div>
+        <div class="tv-status"></div>
+        <div class="tv-spinner spinner-border spinner-border-sm text-light"></div>
+      </div>
+      <div class="tv-controls">
+        <div class="tv-row tv-z-row">
+          <label>Z</label><input type="range" class="form-range tv-z" min="0" value="0"><span class="tv-z-value"></span>
+          <div class="form-check form-switch ms-2 mb-0"><input class="form-check-input tv-mip" type="checkbox" id="tv-mip"><label class="form-check-label small" for="tv-mip">Max projection</label></div>
+        </div>
+        <div class="tv-row tv-t-row"><label>Time</label><input type="range" class="form-range tv-t" min="0" value="0"><span class="tv-t-value"></span></div>
+        <div class="tv-row tv-c-row"><label>Channel</label><div class="tv-channels"></div></div>
+        <div class="tv-row">
+          <label>Contrast</label>
+          <span class="tv-label">black</span><input type="range" class="form-range tv-lo" min="0" max="20" step="0.1" value="0.1">
+          <span class="tv-label">white</span><input type="range" class="form-range tv-hi" min="80" max="100" step="0.1" value="99.9">
+          <button class="btn btn-link btn-sm tv-auto" type="button">Auto</button>
+        </div>
+        <div class="tv-meta small text-muted"></div>
+      </div>
+      {% else %}
+      <div class="tv-empty"><i class="bi bi-image"></i><p>No TIFF file in this experiment yet.{% if can_edit %} Convert an .nd2 file and the result will be shown here.{% endif %}</p></div>
+      {% endif %}
+    </div>
+
+  </section>
+
+  {# ================= Tool: history ================= #}
+  <section class="tool-panel" data-tool-panel="history" hidden>
+    <div class="tool-panel-header">
+      <button type="button" class="btn btn-link tool-back" data-tool-back><i class="bi bi-arrow-left"></i> All analysis tools</button>
+      <span class="tool-icon tool-icon-history small-icon"><i class="bi bi-clock-history"></i></span>
+      <h2>Analysis history</h2>
+    </div>
+    <div class="run-grid">
+    {% for run in analysis_runs %}
+    <div class="run-card{% if run.pk == open_run %} open{% endif %}" id="run-{{ run.pk }}">
+      <div class="d-flex justify-content-between align-items-start gap-2">
+        <div>
+          <div class="fw-semibold">#{{ run.pk }} {{ run.get_workflow_display }}</div>
+          <div class="small text-muted">{{ run.started_at|date:"Y-m-d H:i" }} · {{ run.started_by }}</div>
+        </div>
+        {% if run.status == "success" %}<span class="badge text-bg-success">Finished</span>{% else %}<span class="badge text-bg-danger">Failed</span>{% endif %}
+      </div>
+      {% if run.failure %}<div class="alert alert-danger small py-1 px-2 mt-2 mb-0"><strong>Why it failed:</strong> {{ run.failure }}</div>{% endif %}
+      {% if run.outputs.all %}
+      <div class="run-outputs mt-2">
+        {% for o in run.outputs.all %}{% if not o.file.is_deleted %}
+        <button type="button" class="run-output" data-view-file="{{ o.file_id }}" title="Show in the viewer">
+          <i class="bi bi-eye"></i> {% if o.kind == "multipage" %}All channels{% else %}{{ o.channel }}{% endif %}{% if o.position %} · P{{ o.position }}{% endif %}
+        </button>
+        {% endif %}{% endfor %}
+      </div>
+      {% endif %}
+      <a class="small d-inline-block mt-2" data-bs-toggle="collapse" href="#run-details-{{ run.pk }}" role="button">Details</a>
+      {% if run.entry and not run.entry.is_deleted %} · <a class="small" href="#entry-{{ run.entry.pk }}" onclick="bootstrap.Tab.getOrCreateInstance(document.querySelector('[data-bs-target=&quot;#notebook&quot;]')).show()">notebook entry</a>{% endif %}
+      <div class="collapse{% if run.pk == open_run %} show{% endif %}" id="run-details-{{ run.pk }}">
+        <div class="run-details small">
+          {% for a, info in run.input_rows %}
+          <div class="mb-2"><i class="bi bi-file-earmark-binary me-1"></i><a href="{% url 'experiments:attachment_download' experiment.pk a.pk %}">{{ a.original_name }}</a> <span class="text-muted">{{ a.size|filesizeformat }}</span>
+            <div class="text-muted">
+              {% for k, v in info.sizes.items %}{{ k }}={{ v }}{% if not forloop.last %} · {% endif %}{% endfor %}
+              {% if info.dtype %} · {{ info.dtype }}{% if info.bits_significant %} ({{ info.bits_significant }}-bit){% endif %}{% endif %}
+              {% if info.channels %}<br>Channels: {{ info.channels|join:", " }}{% endif %}
+              {% if info.pixel_size_um %}<br>Pixel: {{ info.pixel_size_um.0|floatformat:4 }} µm{% if info.pixel_size_um.2 %} · z-step {{ info.pixel_size_um.2|floatformat:3 }} µm{% endif %}{% endif %}
+              {% if info.objective %}<br>{{ info.objective }}{% if info.numerical_aperture %} · NA {{ info.numerical_aperture }}{% endif %}{% endif %}
+              <br>SHA-256 <code title="{{ a.sha256 }}">{{ a.sha256|slice:":12" }}…</code>
+            </div>
+          </div>
+          {% endfor %}
+          <table class="table table-sm settings-view mb-2"><tbody>
+            <tr><th>Outputs</th><td>{% if run.parameters.multipage %}multipage{% endif %}{% if run.parameters.multipage and run.parameters.per_channel %} + {% endif %}{% if run.parameters.per_channel %}one per channel{% endif %}</td></tr>
+            <tr><th>Bit depth</th><td>{{ run.parameters.bit_depth }}</td></tr>
+            <tr><th>LUT</th><td>{{ run.parameters.lut }}</td></tr>
+            {% if run.prior_steps %}<tr><th>Before</th><td>{{ run.prior_steps }}</td></tr>{% endif %}
+            {% if run.notes %}<tr><th>Notes</th><td>{{ run.notes }}</td></tr>{% endif %}
+            <tr><th>Software</th><td>{% for k, v in run.software.items %}{{ k }} {{ v }}{% if not forloop.last %}, {% endif %}{% endfor %}</td></tr>
+            {% if run.duration_seconds is not None %}<tr><th>Duration</th><td>{{ run.duration_seconds|floatformat:1 }} s</td></tr>{% endif %}
+          </tbody></table>
+        </div>
+      </div>
+    </div>
+    {% empty %}
+    <div class="empty-state py-4"><i class="bi bi-clock-history"></i><p class="mb-0">No analysis yet.</p></div>
+    {% endfor %}
+    </div>
+  </section>
 </div>
-{% else %}
-<div class="empty-state"><i class="bi bi-graph-up"></i><p>No analysis yet.</p></div>
-{% endif %}
