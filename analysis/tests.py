@@ -113,7 +113,7 @@ class Nd2WorkflowTests(TestCase):
         first = run.outputs.first()
         # Back to the Analysis tab, in the image viewer, on the first TIFF.
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(response.url, f"{self.experiment.get_absolute_url()}?tool=viewer&run={run.pk}&view={first.file_id}#analysis")
+        self.assertEqual(response.url, f"{self.experiment.get_absolute_url()}?tool=viewer&view={first.file_id}#analysis")
         self.assertEqual(run.status, "success")
         self.assertEqual(run.outputs.count(), 3)
         raw = Attachment.objects.get(category="raw_data")
@@ -134,13 +134,17 @@ class Nd2WorkflowTests(TestCase):
         # Everything is on the experiment page: form, viewer, run with its outputs and details.
         page = self.client.get(response.url)
         self.assertContains(page, "Conversion finished: 3 TIFF files created")
-        self.assertContains(page, f'id="run-{run.pk}"')
-        self.assertContains(page, f'data-view-file="{first.file_id}"')
+        # No history card: the run's record is in the (i) panel of each TIFF it produced.
+        self.assertContains(page, f'data-provenance="{first.file_id}"')
+        self.assertContains(page, f"Made by conversion #{run.pk}")
+        self.assertContains(page, "tv-info-btn")
+        self.assertNotContains(page, 'data-open-tool="history"')
+        self.assertContains(page, f'data-view-file="{run.outputs.last().file_id}"')  # sibling in the (i) panel
         self.assertContains(page, f'data-initial="{first.file_id}"')
         self.assertContains(page, "data-tiff-viewer")
         self.assertContains(page, "Denoise.ai")
         self.assertContains(page, 'data-initial-tool="viewer"')
-        for tool in ("convert", "viewer", "history"):  # the cards of the toolbox and their panels
+        for tool in ("convert", "viewer"):  # the cards of the toolbox and their panels
             self.assertContains(page, f'data-open-tool="{tool}"')
             self.assertContains(page, f'data-tool-panel="{tool}"')
         self.assertNotContains(page, "run-log")
@@ -172,7 +176,7 @@ class Nd2WorkflowTests(TestCase):
         self.assertFalse(Attachment.objects.filter(category="processed").exists())
         self.assertFalse(Entry.objects.exists())
         page = self.client.get(response.url)
-        self.assertContains(page, "Why it failed")
+        self.assertContains(page, "The conversion failed; no TIFF was kept. Reason:")
         self.assertContains(page, "not a Nikon .nd2 file")
 
     @mock.patch("analysis.converters.read_nd2")
@@ -374,6 +378,9 @@ class ViewerUploadTests(TiffTestBase):
                              fetch_redirect_response=False)
         info = self.client.get(reverse("analysis:tiff_info", args=[self.experiment.pk, a.pk])).json()
         self.assertEqual(info["z"], 4)
+        page = self.client.get(f"{self.experiment.get_absolute_url()}?view={a.pk}&info=1")
+        self.assertContains(page, "Not produced in the ELN")  # its (i) panel
+        self.assertContains(page, 'data-show-info="1"')
 
     def test_wrong_extension_refused(self):
         from django.core.files.uploadedfile import SimpleUploadedFile

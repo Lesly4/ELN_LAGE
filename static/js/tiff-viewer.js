@@ -22,6 +22,7 @@
     let userZoomed = false;  // until the user zooms or pans, the image follows the frame size
     const MIN_SCALE = 0.02, MAX_SCALE = 16;
     const zoomRange = $(".tv-zoom-range");
+    const zGo = $(".tv-z-go");  // box to type a slice number
     // The slider is logarithmic: each step multiplies the zoom by the same factor.
     const toSlider = (scale) => Math.round(1000 * Math.log(scale / MIN_SCALE) / Math.log(MAX_SCALE / MIN_SCALE));
     const fromSlider = (v) => MIN_SCALE * Math.pow(MAX_SCALE / MIN_SCALE, v / 1000);
@@ -35,6 +36,7 @@
       if (!response.ok) { status.textContent = info.error || "This file cannot be shown."; spinner.style.display = "none"; return; }
       $(".tv-download").href = info.download;
       z.max = info.z - 1; z.value = Math.floor((info.z - 1) / 2);
+      zGo.max = info.z;
       t.max = info.t - 1; t.value = 0;
       $(".tv-z-row").style.display = info.z > 1 ? "" : "none";
       $(".tv-t-row").style.display = info.t > 1 ? "" : "none";
@@ -79,7 +81,8 @@
       if (!info) return;
       $(".tv-z-value").textContent = mip.checked ? "max" : `${+z.value + 1}/${info.z}`;
       $(".tv-t-value").textContent = `${+t.value + 1}/${info.t}`;
-      z.disabled = mip.checked;
+      z.disabled = zGo.disabled = mip.checked;
+      if (document.activeElement !== zGo) zGo.value = +z.value + 1;  // follow the slider, but not while typing
       clearTimeout(timer);
       timer = setTimeout(() => {
         const id = ++requestId, src = url();
@@ -177,11 +180,41 @@
     $(".tv-auto").addEventListener("click", () => { lo.value = 0.1; hi.value = 99.9; render(true); });
     [z, t, lo, hi].forEach((el) => el.addEventListener("input", () => render(false)));
     mip.addEventListener("change", () => render(true));
-    select.addEventListener("change", loadFile);
+    // Jump to a typed slice (1 to N); out-of-range numbers are clamped.
+    function goToSlice() {
+      if (!info) return;
+      const n = Math.round(+zGo.value);
+      if (!zGo.value || Number.isNaN(n)) { zGo.value = +z.value + 1; return; }
+      const k = Math.min(Math.max(n, 1), info.z);
+      zGo.value = k; z.value = k - 1; render(true);
+    }
+    zGo.addEventListener("change", goToSlice);
+    zGo.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); goToSlice(); zGo.select(); } });
+    select.addEventListener("change", () => { loadFile(); fillInfo(); });
+
+    // ---------- (i) provenance panel: where the shown file comes from ----------
+    const infoBtn = $(".tv-info-btn"), infoBox = $(".tv-info"), infoBody = $(".tv-info-body");
+    function fillInfo() {
+      if (infoBox.hidden) return;
+      const id = select.selectedOptions[0] && select.selectedOptions[0].dataset.id;
+      const tpl = root.querySelector(`template[data-provenance="${id}"]`);
+      infoBody.replaceChildren(tpl ? tpl.content.cloneNode(true) : document.createTextNode("No information."));
+    }
+    function setInfo(open) {
+      infoBox.hidden = !open;
+      infoBtn.classList.toggle("active", open);
+      infoBtn.setAttribute("aria-pressed", String(open));
+      fillInfo();
+    }
+    infoBtn.addEventListener("click", () => setInfo(infoBox.hidden));
+    $(".tv-info-close").addEventListener("click", () => setInfo(false));
+    // Clicks and wheel in the panel must not pan or zoom the image.
+    ["pointerdown", "dblclick", "wheel"].forEach((ev) => infoBox.addEventListener(ev, (e) => e.stopPropagation()));
+    if (root.dataset.showInfo) setInfo(true);
 
     function show(fileId) {
       const option = [...select.options].find((o) => o.dataset.id === String(fileId));
-      if (option) { select.value = option.value; loadFile(); }
+      if (option) { select.value = option.value; loadFile(); fillInfo(); }
     }
     return { loadFile, show, loaded: () => info !== null };
   }
@@ -203,11 +236,14 @@
     const tabButton = document.querySelector('[data-bs-target="#analysis"]');
     if (tabButton) tabButton.addEventListener("shown.bs.tab", start);
     start();
-    // "Show" buttons on runs: open the viewer tool on that file.
-    document.querySelectorAll("[data-view-file]").forEach((b) => b.addEventListener("click", () => {
+    // "Show" buttons (also inside the (i) panel, added later): open the viewer on that file.
+    document.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-view-file]");
+      if (!b) return;
+      if (visible()) { viewer.show(b.dataset.viewFile); return; }
       wanted = b.dataset.viewFile;
       if (window.ElnAnalysisTools) window.ElnAnalysisTools.open("viewer"); else start();
-    }));
+    });
     window.ElnTiffViewer = viewer;
   });
 })();

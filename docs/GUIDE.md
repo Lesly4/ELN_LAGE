@@ -1344,3 +1344,35 @@ asked for an upload in the View images tool, with no conversion needed.
 
 **Limit:** the viewer shows TIFF only. PNG and JPEG already have a preview in
 the Files tab; .nd2 still needs the conversion tool.
+
+## Step 38. Analysis history moves into an (i) button
+
+**Why:** Lesly found the "Analysis history" card not useful for the
+experimentalist. The record of each run (provenance) stays important, but it
+should appear where people look at the result, not as a separate tool.
+
+**What changed**
+
+- The history card and its panel are gone. `TOOLS` is now `("convert", "viewer")`.
+- Nothing is deleted: `AnalysisRun` rows stay in the database, the admin and
+  the JSON export (`analysis_runs`).
+- **(i) button in the viewer** (`.tv-info-btn`): opens a panel over the image
+  with the provenance of the file shown:
+  - converted file: run number, date, user, duration; the source .nd2 with
+    its metadata and checksum; settings; steps done before; software
+    versions; the other files of the same conversion (click to view); link
+    to the notebook entry;
+  - uploaded file: who uploaded it and when, with a note that it was not
+    produced in the ELN.
+  The panel follows the file when you switch files.
+- How it is built: `tab_context()` links each TIFF to the run that produced
+  it (`f.made_by`). The page holds one hidden `<template data-provenance>`
+  per TIFF (`analysis/_provenance.html`); the JS copies the right one into
+  the panel. No extra request.
+- **Files tab:** an (i) icon on each TIFF opens the viewer with the panel
+  open (`?view=<id>&info=1#analysis`).
+- **Failed conversions:** the error message now shows the reason directly,
+  and the page stays on the conversion tool.
+- Old run links (`/<pk>/analysis/<run>/`, `AnalysisRun.get_absolute_url`)
+  now open the viewer on the run's first TIFF with the panel open.
+- The Analysis tab counter now shows the number of TIFF images.

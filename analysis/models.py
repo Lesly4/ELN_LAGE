@@ -52,8 +52,12 @@ class AnalysisRun(models.Model):
         return f"{self.get_workflow_display()} ({self.started_at:%Y-%m-%d %H:%M})"
 
     def get_absolute_url(self):
-        """The run, opened inside the Analysis tab of its experiment."""
-        return f"{self.experiment.get_absolute_url()}?tool=history&run={self.pk}#analysis"
+        """The run's record: the viewer on its first TIFF with the (i) panel open.
+        A failed run has no TIFF: its address is the conversion tool."""
+        first = self.outputs.filter(file__is_deleted=False).first()
+        if first:
+            return f"{self.experiment.get_absolute_url()}?tool=viewer&view={first.file_id}&info=1#analysis"
+        return f"{self.experiment.get_absolute_url()}?tool=convert#analysis"
 
     @property
     def duration_seconds(self):

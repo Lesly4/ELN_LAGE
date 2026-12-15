@@ -496,12 +496,9 @@ a.workflow-card:hover { border-color: var(--bs-primary); box-shadow: 0 2px 8px r
 .tv-empty { text-align: center; padding: 4rem 1rem; color: #8aa0b8; }
 .tv-empty i { font-size: 2.4rem; display: block; margin-bottom: .5rem; }
 .tiff-viewer .btn-link { color: #8fc1ff; }
-.run-card { background: #fff; border: 1px solid var(--eln-border); border-radius: .6rem; padding: .75rem .9rem; margin-bottom: .6rem; }
-.run-card.open { border-color: var(--bs-primary); }
 .run-outputs { display: flex; flex-wrap: wrap; gap: .35rem; }
 .run-output { border: 1px solid var(--eln-border); background: #f6f8fb; border-radius: 1rem; padding: .1rem .6rem; font-size: .8rem; }
 .run-output:hover { border-color: var(--bs-primary); color: var(--bs-primary); }
-.run-details { border-top: 1px solid var(--eln-border); margin-top: .5rem; padding-top: .5rem; }
 .tv-label { font-size: .75rem; color: #9fb3c8; }
 
 /* ---------- Analysis tab as a toolbox: grid of tool cards ---------- */
@@ -518,7 +515,6 @@ button.tool-card:hover, button.tool-card:focus-visible { box-shadow: 0 6px 18px 
 .tool-icon .bi-arrow-right-short { font-size: 1.1rem; margin: 0 -.15rem; opacity: .85; }
 .tool-icon-convert { background: #e8603c; }
 .tool-icon-viewer { background: #2f80d1; }
-.tool-icon-history { background: #6aa84f; }
 .tool-icon-soon { background: #e6ebf2; color: #8a99ad; }
 .tool-icon.small-icon { height: 2.1rem; min-width: 2.1rem; font-size: 1.1rem; margin: 0; }
 .tool-title { font-size: 1.2rem; font-weight: 600; color: #1d2b3a; }
@@ -527,8 +523,6 @@ button.tool-card:hover, button.tool-card:focus-visible { box-shadow: 0 6px 18px 
 .tool-panel-header { display: flex; align-items: center; gap: .7rem; margin-bottom: 1rem; flex-wrap: wrap; }
 .tool-panel-header h2 { font-size: 1.25rem; margin: 0; font-weight: 600; }
 .tool-back { padding-left: 0; text-decoration: none; margin-right: .5rem; }
-.run-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(22rem, 1fr)); gap: .8rem; align-items: start; }
-.run-grid .run-card { margin-bottom: 0; }
 
 /* Reset button of the image viewer: highlighted once the user zoomed or moved the image */
 .tiff-viewer .tv-fit.tv-changed { background: #f0b429; border-color: #f0b429; color: #1b1b1b; }
@@ -544,3 +538,16 @@ button.tool-card:hover, button.tool-card:focus-visible { box-shadow: 0 6px 18px 
 .tv-upload input[type=file] { flex: 1 1 16rem; }
 .tv-upload select { flex: 0 0 12rem; width: 12rem; }
 .tv-upload input[type=text] { flex: 1 1 12rem; }
+
+/* (i) provenance panel of the image viewer, over the left of the frame */
+.tiff-viewer .tv-info { position: absolute; top: .6rem; left: .6rem; bottom: .6rem; width: min(25rem, calc(100% - 1.2rem));
+  overflow: auto; background: #fff; color: #1d2733; border-radius: .6rem; padding: .8rem .9rem; font-size: .8rem;
+  box-shadow: 0 6px 24px rgba(0,0,0,.35); z-index: 5; cursor: auto; }
+.tiff-viewer .tv-info-close { position: absolute; top: .55rem; right: .55rem; }
+.tiff-viewer .tv-info-btn.active { background: #e6edf5; color: #10202f; }
+.prov-title { font-weight: 600; font-size: .9rem; padding-right: 1.6rem; word-break: break-all; }
+.prov-hash { font-size: .7rem; word-break: break-all; }
+.prov-section { font-weight: 600; margin-top: .7rem; padding-top: .5rem; border-top: 1px solid var(--eln-border); }
+.prov-input { margin: .4rem 0; }
+.prov-table th { width: 5.5rem; font-weight: 500; color: #5b6b7d; }
+.prov-table td, .prov-table th { padding: .15rem .3rem; }

@@ -23,7 +23,7 @@ from .models import AnalysisRun
 from .services import FIXED_LABELS, FIXED_SETTINGS, run_nd2_to_tiff
 
 TIFF_SUFFIXES = (".tif", ".tiff")
-TOOLS = ("convert", "viewer", "history")  # the cards of the Analysis tab
+TOOLS = ("convert", "viewer")  # the cards of the Analysis tab
 
 
 def tiff_files(experiment):
@@ -31,30 +31,45 @@ def tiff_files(experiment):
             if a.original_name.lower().endswith(TIFF_SUFFIXES)]
 
 
+def failure_reason(run):
+    """The reason of a failed run, taken from its log (the log itself is not shown)."""
+    return next((line.split("FAILED", 1)[1].lstrip(": ").removeprefix("(unexpected error)").strip()
+                 for line in run.log.splitlines() if "FAILED" in line), "")
+
+
 def tab_context(request, experiment):
-    """Everything the Analysis tab needs (called by the experiment page)."""
+    """Everything the Analysis tab needs (called by the experiment page).
+
+    There is no history card: the record of each run (provenance) is shown by
+    the (i) button of the viewer, next to the TIFF it produced. Runs stay in the
+    database, the admin and the JSON export.
+    """
     runs = list(experiment.analysis_runs.select_related("started_by", "entry")
-                .prefetch_related("inputs", "outputs__file", "outputs__source"))
+                .prefetch_related("inputs", "outputs__file"))
+    made_by = {}
     for run in runs:
-        run.failure = next((line.split("FAILED", 1)[1].lstrip(": ").removeprefix("(unexpected error)").strip()
-                            for line in run.log.splitlines() if "FAILED" in line), "")
         run.input_rows = [(a, run.input_info.get(str(a.pk), {})) for a in run.inputs.all()]
+        for output in run.outputs.all():
+            made_by[output.file_id] = run
+    files = tiff_files(experiment)
+    for f in files:
+        f.made_by = made_by.get(f.pk)
+        if f.made_by:
+            f.made_by.siblings = [o for o in f.made_by.outputs.all() if o.file_id != f.pk and not o.file.is_deleted]
     convert = request.GET.get("convert", "")
-    open_run = request.GET.get("run", "")
     view_file = request.GET.get("view", "")
     # Which tool to open directly (otherwise the grid of tools is shown).
     tool = request.GET.get("tool", "")
     if tool not in TOOLS:
-        tool = "convert" if convert.isdigit() else "viewer" if view_file.isdigit() else "history" if open_run.isdigit() else ""
+        tool = "convert" if convert.isdigit() else "viewer" if view_file.isdigit() else ""
     return {
         "tool": tool,
-        "analysis_runs": runs,
         "nd2_form": Nd2ToTiffForm(experiment=experiment, initial={"inputs": [int(convert)]} if convert.isdigit() else None),
         "fixed_settings": [(FIXED_LABELS[k], v) for k, v in FIXED_SETTINGS.items()],
-        "tiff_files": tiff_files(experiment),
+        "tiff_files": files,
         "viewer_upload_categories": Attachment.Category.choices,
-        "open_run": int(open_run) if open_run.isdigit() else None,
         "view_file": view_file if view_file.isdigit() else "",
+        "show_info": request.GET.get("info") == "1",
     }
 
 
@@ -99,9 +114,9 @@ class Nd2ToTiffView(LoginRequiredMixin, ExperimentAccessMixin, View):
         if run.status == AnalysisRun.Status.SUCCESS:
             messages.success(request, f"Conversion finished: {run.outputs.count()} TIFF files created. The first one is shown in the viewer.")
             first = run.outputs.first()
-            return redirect(tab_url(experiment, tool="viewer", run=run.pk, view=first.file_id if first else ""))
-        messages.error(request, "The conversion failed; no TIFF was kept. The reason is shown in the run.")
-        return redirect(tab_url(experiment, tool="history", run=run.pk))
+            return redirect(tab_url(experiment, tool="viewer", view=first.file_id if first else ""))
+        messages.error(request, f"The conversion failed; no TIFF was kept. Reason: {failure_reason(run) or 'unknown'}")
+        return redirect(tab_url(experiment, tool="convert"))
 
 
 class ViewerUploadView(LoginRequiredMixin, ExperimentAccessMixin, View):
@@ -155,11 +170,11 @@ class ViewerUploadView(LoginRequiredMixin, ExperimentAccessMixin, View):
 
 
 class RunDetailView(LoginRequiredMixin, ExperimentAccessMixin, View):
-    """Old address of a run page: the run now opens inside the Analysis tab."""
+    """Old address of a run page: now opens the viewer on its first TIFF, with the (i) panel open."""
 
     def get(self, request, pk, child_pk):
         run = get_object_or_404(AnalysisRun, pk=child_pk, experiment_id=pk, experiment__is_deleted=False)
-        return redirect(tab_url(run.experiment, tool="history", run=run.pk))
+        return redirect(run.get_absolute_url())
 
 
 # ---------------------------------------------------------------------------

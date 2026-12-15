@@ -3,8 +3,8 @@ Analysis tab, organised like a toolbox: the home view is a grid of tool cards
 (icon, name, one-line description). Clicking a card shows ONLY that tool, with
 a link back to all tools. To add a workflow step later: add a card in the grid
 and a matching <section data-tool-panel="..."> below.
-Context from analysis.views.tab_context(): analysis_runs, nd2_form, tool,
-fixed_settings, tiff_files, open_run, view_file, viewer_upload_categories; plus experiment and can_edit.
+Context from analysis.views.tab_context(): nd2_form, tool, fixed_settings,
+tiff_files (each with .made_by run or None), view_file, show_info, viewer_upload_categories; plus experiment and can_edit.
 {% endcomment %}
 <div class="analysis-tools" data-analysis-tools data-initial-tool="{{ tool }}">
 
@@ -20,14 +20,8 @@ fixed_settings, tiff_files, open_run, view_file, viewer_upload_categories; plus 
     <button type="button" class="tool-card" data-open-tool="viewer">
       <span class="tool-icon tool-icon-viewer"><i class="bi bi-eye"></i></span>
       <span class="tool-title">View images</span>
-      <span class="tool-text">Look at the TIFF files of this experiment without downloading them: z-slices, channels, max projection, zoom.</span>
+      <span class="tool-text">Look at the TIFF files of this experiment without downloading them: z-slices, channels, max projection, zoom. The (i) button tells where each file comes from.</span>
       <span class="tool-count">{{ tiff_files|length }} TIFF file{{ tiff_files|length|pluralize }}</span>
-    </button>
-    <button type="button" class="tool-card" data-open-tool="history">
-      <span class="tool-icon tool-icon-history"><i class="bi bi-clock-history"></i></span>
-      <span class="tool-title">Analysis history</span>
-      <span class="tool-text">Every processing run with its input files, settings, software versions and results, for reproducibility.</span>
-      <span class="tool-count">{{ analysis_runs|length }} run{{ analysis_runs|length|pluralize }}</span>
     </button>
     <div class="tool-card tool-card-soon" aria-disabled="true">
       <span class="tool-icon tool-icon-soon"><i class="bi bi-plus-lg"></i></span>
@@ -107,13 +101,14 @@ fixed_settings, tiff_files, open_run, view_file, viewer_upload_categories; plus 
       <div class="w-100 small text-muted">TIFF files (.tif, .tiff), also z-stacks and several channels. No conversion needed; the file is also kept in the Files tab.</div>
     </form>
     {% endif %}
-    <div class="tiff-viewer" data-tiff-viewer data-initial="{{ view_file }}">
+    <div class="tiff-viewer" data-tiff-viewer data-initial="{{ view_file }}"{% if show_info %} data-show-info="1"{% endif %}>
       {% if tiff_files %}
       <div class="tv-header">
         <select class="form-select form-select-sm tv-file" aria-label="TIFF file to show">
           {% for a in tiff_files %}<option value="{% url 'analysis:tiff_info' experiment.pk a.pk %}" data-id="{{ a.pk }}">{{ a.original_name }}</option>{% endfor %}
         </select>
         <div class="btn-group btn-group-sm">
+          <button class="btn btn-outline-light tv-info-btn" type="button" title="Where does this file come from? (provenance)" aria-pressed="false"><i class="bi bi-info-circle"></i></button>
           <button class="btn btn-outline-light tv-fit" type="button" title="Reset the display: whole image, centred in the frame"><i class="bi bi-arrow-counterclockwise"></i> Reset</button>
           <button class="btn btn-outline-light tv-one" type="button" title="Actual pixels (1:1)">1:1</button>
           <button class="btn btn-outline-light tv-full" type="button" title="Full screen"><i class="bi bi-arrows-fullscreen"></i></button>
@@ -131,6 +126,10 @@ fixed_settings, tiff_files, open_run, view_file, viewer_upload_categories; plus 
           </div>
           <div class="tv-scalebar"><div class="tv-scalebar-line"></div><span></span></div>
         </div>
+        <aside class="tv-info" hidden>
+          <button type="button" class="btn-close tv-info-close" aria-label="Close"></button>
+          <div class="tv-info-body"></div>
+        </aside>
         <div class="tv-status"></div>
         <div class="tv-spinner spinner-border spinner-border-sm text-light"></div>
       </div>
@@ -150,6 +149,7 @@ fixed_settings, tiff_files, open_run, view_file, viewer_upload_categories; plus 
         </div>
         <div class="tv-meta small text-muted"></div>
       </div>
+      {% for f in tiff_files %}<template data-provenance="{{ f.pk }}">{% include "analysis/_provenance.html" %}</template>{% endfor %}
       {% else %}
       <div class="tv-empty"><i class="bi bi-image"></i><p>No TIFF file in this experiment yet.{% if can_edit %} Upload a TIFF above, or convert an .nd2 file, and it will be shown here.{% endif %}</p></div>
       {% endif %}
@@ -157,64 +157,4 @@ fixed_settings, tiff_files, open_run, view_file, viewer_upload_categories; plus 
 
   </section>
 
-  {# ================= Tool: history ================= #}
-  <section class="tool-panel" data-tool-panel="history" hidden>
-    <div class="tool-panel-header">
-      <button type="button" class="btn btn-link tool-back" data-tool-back><i class="bi bi-arrow-left"></i> All analysis tools</button>
-      <span class="tool-icon tool-icon-history small-icon"><i class="bi bi-clock-history"></i></span>
-      <h2>Analysis history</h2>
-    </div>
-    <div class="run-grid">
-    {% for run in analysis_runs %}
-    <div class="run-card{% if run.pk == open_run %} open{% endif %}" id="run-{{ run.pk }}">
-      <div class="d-flex justify-content-between align-items-start gap-2">
-        <div>
-          <div class="fw-semibold">#{{ run.pk }} {{ run.get_workflow_display }}</div>
-          <div class="small text-muted">{{ run.started_at|date:"Y-m-d H:i" }} · {{ run.started_by }}</div>
-        </div>
-        {% if run.status == "success" %}<span class="badge text-bg-success">Finished</span>{% else %}<span class="badge text-bg-danger">Failed</span>{% endif %}
-      </div>
-      {% if run.failure %}<div class="alert alert-danger small py-1 px-2 mt-2 mb-0"><strong>Why it failed:</strong> {{ run.failure }}</div>{% endif %}
-      {% if run.outputs.all %}
-      <div class="run-outputs mt-2">
-        {% for o in run.outputs.all %}{% if not o.file.is_deleted %}
-        <button type="button" class="run-output" data-view-file="{{ o.file_id }}" title="Show in the viewer">
-          <i class="bi bi-eye"></i> {% if o.kind == "multipage" %}All channels{% else %}{{ o.channel }}{% endif %}{% if o.position %} · P{{ o.position }}{% endif %}
-        </button>
-        {% endif %}{% endfor %}
-      </div>
-      {% endif %}
-      <a class="small d-inline-block mt-2" data-bs-toggle="collapse" href="#run-details-{{ run.pk }}" role="button">Details</a>
-      {% if run.entry and not run.entry.is_deleted %} · <a class="small" href="#entry-{{ run.entry.pk }}" onclick="bootstrap.Tab.getOrCreateInstance(document.querySelector('[data-bs-target=&quot;#notebook&quot;]')).show()">notebook entry</a>{% endif %}
-      <div class="collapse{% if run.pk == open_run %} show{% endif %}" id="run-details-{{ run.pk }}">
-        <div class="run-details small">
-          {% for a, info in run.input_rows %}
-          <div class="mb-2"><i class="bi bi-file-earmark-binary me-1"></i><a href="{% url 'experiments:attachment_download' experiment.pk a.pk %}">{{ a.original_name }}</a> <span class="text-muted">{{ a.size|filesizeformat }}</span>
-            <div class="text-muted">
-              {% for k, v in info.sizes.items %}{{ k }}={{ v }}{% if not forloop.last %} · {% endif %}{% endfor %}
-              {% if info.dtype %} · {{ info.dtype }}{% if info.bits_significant %} ({{ info.bits_significant }}-bit){% endif %}{% endif %}
-              {% if info.channels %}<br>Channels: {{ info.channels|join:", " }}{% endif %}
-              {% if info.pixel_size_um %}<br>Pixel: {{ info.pixel_size_um.0|floatformat:4 }} µm{% if info.pixel_size_um.2 %} · z-step {{ info.pixel_size_um.2|floatformat:3 }} µm{% endif %}{% endif %}
-              {% if info.objective %}<br>{{ info.objective }}{% if info.numerical_aperture %} · NA {{ info.numerical_aperture }}{% endif %}{% endif %}
-              <br>SHA-256 <code title="{{ a.sha256 }}">{{ a.sha256|slice:":12" }}…</code>
-            </div>
-          </div>
-          {% endfor %}
-          <table class="table table-sm settings-view mb-2"><tbody>
-            <tr><th>Outputs</th><td>{% if run.parameters.multipage %}multipage{% endif %}{% if run.parameters.multipage and run.parameters.per_channel %} + {% endif %}{% if run.parameters.per_channel %}one per channel{% endif %}</td></tr>
-            <tr><th>Bit depth</th><td>{{ run.parameters.bit_depth }}</td></tr>
-            <tr><th>LUT</th><td>{{ run.parameters.lut }}</td></tr>
-            {% if run.prior_steps %}<tr><th>Before</th><td>{{ run.prior_steps }}</td></tr>{% endif %}
-            {% if run.notes %}<tr><th>Notes</th><td>{{ run.notes }}</td></tr>{% endif %}
-            <tr><th>Software</th><td>{% for k, v in run.software.items %}{{ k }} {{ v }}{% if not forloop.last %}, {% endif %}{% endfor %}</td></tr>
-            {% if run.duration_seconds is not None %}<tr><th>Duration</th><td>{{ run.duration_seconds|floatformat:1 }} s</td></tr>{% endif %}
-          </tbody></table>
-        </div>
-      </div>
-    </div>
-    {% empty %}
-    <div class="empty-state py-4"><i class="bi bi-clock-history"></i><p class="mb-0">No analysis yet.</p></div>
-    {% endfor %}
-    </div>
-  </section>
 </div>

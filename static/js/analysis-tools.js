@@ -16,8 +16,9 @@
       const url = new URL(window.location.href);
       if (tool) url.searchParams.set("tool", tool); else url.searchParams.delete("tool");
       // Parameters that belong to one tool only (pre-ticked file, file to show, opened run).
-      const owner = { convert: "convert", view: "viewer", run: "history" };
-      Object.entries(owner).forEach(([param, t]) => { if (tool !== t && !(param === "run" && tool === "viewer")) url.searchParams.delete(param); });
+      const owner = { convert: "convert", view: "viewer", info: "viewer" };
+      Object.entries(owner).forEach(([param, t]) => { if (tool !== t) url.searchParams.delete(param); });
+      url.searchParams.delete("run");  // old links
       url.hash = "analysis";
       window.history.replaceState(null, "", url);
     }
