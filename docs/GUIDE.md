@@ -1430,3 +1430,42 @@ clearer.
   default (`default_contrast`), so thumbnails of photos keep their colours.
 - 8-bit pictures (PNG, JPEG ...): the black and white points are a share of
   0-255, so 0-100 % shows the picture exactly as it is.
+
+## Step 41. "Add to notebook" from the image viewer
+
+**Why:** joining analysis and notebook in one click. What the experimentalist
+sees in the viewer becomes a figure in a new notebook entry, with everything
+needed to understand and reproduce it.
+
+**How to use it:** in View images, set the view (file, slice or max
+projection, channel, contrast), click the green **Add to notebook** button,
+type a caption, choose the entry type (default "Observation (raw)"), confirm.
+The page opens the new entry in the Notebook.
+
+**What changed**
+
+- `analysis/tiffview.py`:
+  - `render_image()` returns a PIL image (`render_png()` now wraps it).
+  - `snapshot()` renders the view again **from the original file** (not a
+    screenshot of the browser), up to 2048 px, and `burn_scale_bar()` draws
+    the scale bar into the picture (`nice_length()` picks 1, 2 or 5 x 10^n µm,
+    about one fifth of the width). The bar stays when the figure is copied,
+    exported to PDF or printed.
+  - `_label_font()`: Pillow's built-in font has no µ sign, so a system font
+    (DejaVu Sans, Liberation Sans or Arial) is used; if none exists the label
+    says "um".
+- `analysis/views.py`, `SnapshotView` (URL `/<pk>/analysis/snapshot/`, editors):
+  - The source may be in another experiment the user can see (checked with
+    `has_role`); otherwise 404.
+  - The figure is saved as a normal file (category Image, checksum, Files
+    tab), named e.g. `stack_MIP_overlay_figure.png`, linked to the entry.
+  - The entry holds: caption, the figure, a link back to the source file
+    (opens the viewer with its (i) panel), the source checksum, slice or
+    projection, channels with their colours, contrast (percent and values),
+    scale bar length, and a warning that the figure is 8-bit for display:
+    measure on the original file.
+  - The HTML goes through the same sanitizer as typed entries.
+- `_tab.html`: the button and its modal (preview, caption, entry type);
+  `tiff-viewer.js` fills the hidden fields from `viewer.state()`.
+- Tests: `SnapshotTests` (entry + figure + burned-in bar, projection and one
+  channel, hidden source refused, viewers cannot add). 160 tests.

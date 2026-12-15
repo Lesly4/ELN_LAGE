@@ -6,16 +6,21 @@ receive the conversion form and serve the image viewer; they never render a
 page of their own.
 """
 
+import io
+from html import escape
+
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
+from django.core.files.base import ContentFile
 from django.db import transaction
 from django.urls import reverse
 from django.views import View
 
-from experiments.models import VIEWABLE_IMAGE_SUFFIXES, Attachment, Experiment
-from projects.permissions import ExperimentAccessMixin, Role, visible
+from experiments.models import VIEWABLE_IMAGE_SUFFIXES, Attachment, Entry, Experiment
+from experiments.richtext import sanitize
+from projects.permissions import ExperimentAccessMixin, Role, has_role, visible
 
 from . import tiffview
 from .forms import Nd2ToTiffForm, ViewerUploadForm
@@ -87,6 +92,7 @@ def tab_context(request, experiment):
         "viewer_files": files,
         "other_images": other_images(request.user, experiment),
         "viewer_upload_categories": Attachment.Category.choices,
+        "entry_type_choices": Entry.EntryType.choices,
         "view_file": view_file if view_file.isdigit() else "",
         "show_info": request.GET.get("info") == "1",
     }
@@ -264,3 +270,113 @@ class TiffPlaneView(TiffMixin, View):
         # The file never changes (checksum), so the same view can be cached by the browser.
         response["Cache-Control"] = "private, max-age=86400"
         return response
+
+
+# ---------------------------------------------------------------------------
+# "Add to notebook": the current view of the viewer becomes a notebook entry
+# ---------------------------------------------------------------------------
+
+
+def describe_view(info, z, t, channel, project, limits, low_pct, high_pct, bar_um):
+    """Plain-language list of what the figure shows (written into the entry)."""
+    rows = []
+    if info["z"] > 1:
+        rows.append(f"maximum intensity projection over {info['z']} slices" if project else f"slice {z + 1} of {info['z']}")
+    if info["t"] > 1:
+        rows.append(f"time point {t + 1} of {info['t']}")
+    if info["rgb"]:
+        rows.append("colour image")
+    elif info["c"] > 1 and channel == "all":
+        rows.append("channels overlaid: " + ", ".join(f"{n} ({c})" for n, c in zip(info["channels"], info["colors"])))
+    else:
+        rows.append(f"channel: {info['channels'][0 if channel == 'all' else int(channel)]}")
+    contrast = f"contrast: black {low_pct:g} %, white {high_pct:g} %"
+    if limits and not info["rgb"]:
+        contrast += " (values " + "; ".join(f"{lo:.0f}–{hi:.0f}" for lo, hi in limits) + ")"
+    rows.append(contrast)
+    rows.append(f"scale bar: {bar_um:g} µm" if bar_um else "no scale bar (pixel size unknown)")
+    return rows
+
+
+class SnapshotView(LoginRequiredMixin, ExperimentAccessMixin, View):
+    """Save the view shown in the viewer as a figure in a NEW notebook entry.
+
+    The figure is rendered again on the server from the original file (not a
+    screenshot of the browser), at up to 2048 px, with the scale bar drawn into
+    the picture. It is stored as a normal file of the experiment (checksum,
+    Files tab) and the entry lists what the view shows and links to the source.
+    The source may belong to another experiment the user can see.
+    """
+
+    required_role = Role.EDITOR
+
+    def post(self, request, pk):
+        experiment = get_object_or_404(Experiment, pk=pk)
+        source = get_object_or_404(Attachment.objects.active().select_related("experiment__project"),
+                                   pk=request.POST.get("file", "0") if request.POST.get("file", "").isdigit() else 0,
+                                   experiment__is_deleted=False)
+        if not source.is_viewable_image or not has_role(request.user, source.experiment.project, Role.VIEWER):
+            raise Http404("Image not found.")
+        post = request.POST
+        def number(name, default=0):
+            value = post.get(name, "")
+            return int(value) if value.isdigit() else default
+        def percent(name, default, low, high):
+            try:
+                return min(max(float(post.get(name, default)), low), high)
+            except ValueError:
+                return default
+        channel = post.get("c", "all")
+        channel = channel if channel == "all" or channel.isdigit() else "all"
+        project = post.get("mip") == "1"
+        z, t = number("z"), number("t")
+        try:
+            info = tiffview.describe(source.file.path)
+            default_lo, default_hi = info["default_contrast"]
+            low_pct, high_pct = percent("lo", default_lo, 0, 50), percent("hi", default_hi, 50, 100)
+            z, t = min(z, info["z"] - 1), min(t, info["t"] - 1)
+            if channel != "all" and int(channel) >= info["c"]:
+                channel = "all"
+            image, info, limits, bar_um = tiffview.snapshot(source.file.path, z, t, channel, project, low_pct, high_pct)
+        except tiffview.ViewError as exc:
+            messages.error(request, f"The figure could not be made: {exc}")
+            return redirect(tab_url(experiment, tool="viewer", view=source.pk))
+
+        stem = source.original_name.rsplit(".", 1)[0]
+        part = "MIP" if project and info["z"] > 1 else (f"z{z + 1}" if info["z"] > 1 else "")
+        chan = "" if info["rgb"] or info["c"] == 1 else ("overlay" if channel == "all" else info["channels"][int(channel)])
+        name = "_".join(x for x in (stem, part, chan.replace(" ", "-"), "figure") if x) + ".png"
+        buffer = io.BytesIO()
+        image.save(buffer, "PNG")
+        view_rows = describe_view(info, z, t, channel, project, limits, low_pct, high_pct, bar_um)
+        caption = post.get("caption", "").strip()[:2000]
+        entry_type = post.get("entry_type", Entry.EntryType.OBSERVATION)
+        if entry_type not in Entry.EntryType.values:
+            entry_type = Entry.EntryType.OBSERVATION
+
+        with transaction.atomic():
+            figure = Attachment(experiment=experiment, category=Attachment.Category.IMAGE, uploaded_by=request.user,
+                                description=f"Figure from the image viewer: {source.original_name}, " + "; ".join(view_rows))
+            upload = ContentFile(buffer.getvalue(), name=name)
+            figure.fill_metadata(upload)
+            figure.file.save(name, upload, save=False)
+            figure.save()
+            img_src = reverse("experiments:attachment_download", args=[experiment.pk, figure.pk]) + "?inline=1"
+            source_link = f"{source.experiment.get_absolute_url()}?view={source.pk}&info=1#analysis"
+            where = "" if source.experiment_id == experiment.pk else f" (experiment {escape(source.experiment.identifier)})"
+            content = (
+                "<p><strong>Figure from the image viewer</strong></p>"
+                + "".join(f"<p>{escape(line)}</p>" for line in caption.splitlines() if line.strip())
+                + f'<p><img src="{img_src}" alt="{escape(name)}" width="100%"></p>'
+                + f'<ul><li>Source: <a href="{escape(source_link)}">{escape(source.original_name)}</a>{where}, '
+                + f"SHA-256 {source.sha256[:12]}…</li>"
+                + "".join(f"<li>{escape(row[0].upper() + row[1:])}</li>" for row in view_rows)
+                + f"<li>Rendered at {image.size[0]} × {image.size[1]} px for display (8-bit); "
+                + "measure on the original file, not on this figure.</li></ul>"
+            )
+            entry = Entry.objects.create(experiment=experiment, entry_type=entry_type, content=sanitize(content),
+                                         author=request.user)
+            figure.entry = entry
+            figure.save(update_fields=["entry"])
+        messages.success(request, "The view was added to the notebook as a new entry.")
+        return redirect(f"{experiment.get_absolute_url()}#entry-{entry.pk}")

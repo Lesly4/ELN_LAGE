@@ -182,8 +182,8 @@ def scale(plane, low_pct=0.1, high_pct=99.9):
     return np.clip((data - lo) / (hi - lo), 0, 1), float(lo), float(hi)
 
 
-def render_png(path, z=0, t=0, channel="all", project=False, low_pct=None, high_pct=None, max_side=1600):
-    """PNG bytes of the requested view, and the contrast limits used.
+def render_image(path, z=0, t=0, channel="all", project=False, low_pct=None, high_pct=None, max_side=1600):
+    """PIL image of the requested view, and the contrast limits used.
     Without low_pct/high_pct, the file's default is used (auto for TIFF, as-is for pictures)."""
     info = describe(path)
     default_lo, default_hi = info["default_contrast"]
@@ -219,6 +219,75 @@ def render_png(path, z=0, t=0, channel="all", project=False, low_pct=None, high_
     side = min(max_side or MAX_SIDE, MAX_SIDE)
     if max(pil.size) > side:  # smaller image = faster on a slow network
         pil.thumbnail((side, side), Image.Resampling.BILINEAR)
+    return pil, limits
+
+
+def render_png(path, z=0, t=0, channel="all", project=False, low_pct=None, high_pct=None, max_side=1600):
+    """PNG bytes of the requested view, and the contrast limits used."""
+    pil, limits = render_image(path, z, t, channel, project, low_pct, high_pct, max_side)
     buffer = io.BytesIO()
     pil.save(buffer, "PNG", compress_level=1)
     return buffer.getvalue(), limits
+
+
+def nice_length(target_um):
+    """A round scale-bar length (1, 2 or 5 x 10^n µm) close to target_um."""
+    exponent = 10 ** np.floor(np.log10(target_um))
+    for step in (5, 2, 1):
+        if step * exponent <= target_um:
+            return float(step * exponent)
+    return float(exponent)
+
+
+# Fonts that have the µ sign (Pillow's built-in font does not). The first one found is used.
+LABEL_FONTS = ("DejaVuSans.ttf", "LiberationSans-Regular.ttf", "Arial.ttf", "arial.ttf",
+               "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/Library/Fonts/Arial.ttf",
+               "C:/Windows/Fonts/arial.ttf")
+
+
+def _label_font(size):
+    from PIL import ImageFont
+    for name in LABEL_FONTS:
+        try:
+            return ImageFont.truetype(name, size)
+        except OSError:
+            continue
+    return None
+
+
+def burn_scale_bar(pil, um_per_pixel):
+    """Draw a white scale bar with its length in the bottom-right corner.
+    Returns the bar length in µm. The bar is part of the picture, so it stays
+    when the figure is copied or printed."""
+    from PIL import ImageDraw, ImageFont
+    pil = pil.convert("RGB") if pil.mode != "RGB" else pil
+    w, h = pil.size
+    length_um = nice_length(w * um_per_pixel / 5)
+    bar_px = max(1, round(length_um / um_per_pixel))
+    thick = max(3, h // 120)
+    margin = max(8, w // 40)
+    font, label = _label_font(max(12, h // 28)), f"{length_um:g} µm"
+    if font is None:  # no font with the µ sign on this computer: write "um"
+        font, label = ImageFont.load_default(size=max(12, h // 28)), f"{length_um:g} um"
+    draw = ImageDraw.Draw(pil)
+    tb = draw.textbbox((0, 0), label, font=font)
+    x1, y1 = w - margin, h - margin
+    x0 = x1 - bar_px
+    draw.rectangle([x0 - 1, y1 - thick - 1, x1 + 1, y1 + 1], fill=(0, 0, 0))  # thin outline: visible on white too
+    draw.rectangle([x0, y1 - thick, x1, y1], fill=(255, 255, 255))
+    tx = x0 + (bar_px - (tb[2] - tb[0])) / 2
+    ty = y1 - thick - (tb[3] - tb[1]) - max(4, h // 150) - tb[1]
+    draw.text((tx, ty), label, font=font, fill=(255, 255, 255), stroke_width=2, stroke_fill=(0, 0, 0))
+    return pil, length_um
+
+
+def snapshot(path, z=0, t=0, channel="all", project=False, low_pct=None, high_pct=None, max_side=2048):
+    """The current view as a figure (PIL image) with a burned-in scale bar when
+    the pixel size is known. Returns (image, info, limits, scale_bar_um)."""
+    info = describe(path)
+    pil, limits = render_image(path, z, t, channel, project, low_pct, high_pct, max_side)
+    bar_um = None
+    if info.get("pixel_size_um"):
+        um_per_pixel = info["pixel_size_um"] * info["width"] / pil.size[0]
+        pil, bar_um = burn_scale_bar(pil, um_per_pixel)
+    return pil, info, limits, bar_um

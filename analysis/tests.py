@@ -461,3 +461,63 @@ class PictureAndOtherExperimentTests(TiffTestBase):
         self.assertNotContains(page, "Hidden")
         # Even with a guessed URL, the hidden experiment's image stays closed.
         self.assertEqual(self.client.get(reverse("analysis:tiff_info", args=[hidden.pk, b.pk])).status_code, 404)
+
+
+class SnapshotTests(TiffTestBase):
+    """'Add to notebook': the current view becomes a figure in a new entry."""
+
+    def post(self, source, **extra):
+        data = {"file": source.pk, "z": "2", "t": "0", "c": "all", "mip": "", "lo": "0.1", "hi": "99.9",
+                "caption": "TNT between two cells", "entry_type": "observation"}
+        data.update(extra)
+        return self.client.post(reverse("analysis:snapshot", args=[self.experiment.pk]), data)
+
+    def test_view_becomes_entry_with_figure(self):
+        import io
+        from PIL import Image as PILImage
+        source = self.attach(self.paths[0].path)
+        response = self.post(source)
+        entry = Entry.objects.get()
+        self.assertRedirects(response, f"{self.experiment.get_absolute_url()}#entry-{entry.pk}", fetch_redirect_response=False)
+        figure = Attachment.objects.get(entry=entry)
+        self.assertEqual(figure.category, "image")
+        self.assertEqual(figure.original_name, "stack_z3_overlay_figure.png")
+        self.assertEqual(entry.entry_type, "observation")
+        # The image, the caption, what the view shows, and a link back to the source survive the sanitizer.
+        self.assertIn(f'src="/{self.experiment.pk}/files/{figure.pk}/?inline=1"', entry.content)
+        self.assertIn("TNT between two cells", entry.content)
+        self.assertIn("Slice 3 of 4", entry.content)
+        self.assertIn("Channels overlaid: DAPI (green), WGA 488 (magenta)", entry.content)
+        self.assertIn(f'href="/{self.experiment.pk}/?view={source.pk}&amp;info=1#analysis"', entry.content)
+        self.assertIn("Scale bar:", entry.content)
+        with figure.file.open("rb") as handle:
+            image = PILImage.open(io.BytesIO(handle.read())).convert("RGB")
+        self.assertEqual(image.size[0], 40)  # small test image: not enlarged
+        y = image.size[1] - 8 - 1  # bottom margin of the bar
+        self.assertTrue(any(image.getpixel((x, y)) == (255, 255, 255) for x in range(40)))  # burned-in bar
+
+    def test_projection_and_single_channel(self):
+        source = self.attach(self.paths[0].path)
+        self.post(source, mip="1", c="1", caption="")
+        entry = Entry.objects.get()
+        self.assertIn("Maximum intensity projection over 4 slices", entry.content)
+        self.assertIn("Channel: WGA 488", entry.content)
+        self.assertEqual(Attachment.objects.get(entry=entry).original_name, "stack_MIP_WGA-488_figure.png")
+
+    def test_source_in_hidden_experiment_is_refused(self):
+        from projects.models import Project, ProjectMembership
+        stranger = User.objects.create_user("zed", password="pw-test-123")
+        closed = Project.objects.create(title="Closed", responsible=stranger, created_by=stranger)
+        ProjectMembership.objects.create(project=closed, user=stranger, role="owner")
+        hidden = Experiment.objects.create(project=closed, title="Hidden", responsible=stranger, created_by=stranger)
+        source = self.attach(self.paths[0].path); source.experiment = hidden; source.save()
+        self.assertEqual(self.post(source).status_code, 404)
+        self.assertFalse(Entry.objects.exists())
+
+    def test_viewer_role_cannot_add(self):
+        from projects.models import ProjectMembership
+        source = self.attach(self.paths[0].path)
+        reader = User.objects.create_user("reader", password="pw-test-123")
+        ProjectMembership.objects.create(project=self.experiment.project, user=reader, role="viewer")
+        self.client.force_login(reader)
+        self.assertEqual(self.post(source).status_code, 403)

@@ -120,6 +120,7 @@ viewer_files (each with .made_by run or None), other_images [(experiment, files)
           <button class="btn btn-outline-light tv-full" type="button" title="Full screen"><i class="bi bi-arrows-fullscreen"></i></button>
           <a class="btn btn-outline-light tv-download" title="Download the file"><i class="bi bi-download"></i></a>
         </div>
+        {% if can_edit %}<button type="button" class="btn btn-sm btn-success tv-notebook-btn ms-auto" data-bs-toggle="modal" data-bs-target="#tv-notebook-modal" title="Save this view as a figure in a new notebook entry"><i class="bi bi-journal-plus"></i> Add to notebook</button>{% endif %}
       </div>
       <div class="tv-stage">
         <img class="tv-image" alt="Selected image" draggable="false">
@@ -162,6 +163,37 @@ viewer_files (each with .made_by run or None), other_images [(experiment, files)
       {% endif %}
     </div>
 
+    {% if can_edit and viewer_files or can_edit and other_images %}
+    {# "Add to notebook": the current view becomes a figure in a new entry (analysis.views.SnapshotView) #}
+    <div class="modal fade" id="tv-notebook-modal" tabindex="-1" aria-labelledby="tv-notebook-title">
+      <div class="modal-dialog">
+        <form class="modal-content" method="post" action="{% url 'analysis:snapshot' experiment.pk %}">
+          {% csrf_token %}
+          <div class="modal-header">
+            <h2 class="modal-title h5" id="tv-notebook-title"><i class="bi bi-journal-plus me-2"></i>Add this view to the notebook</h2>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <img class="tv-nb-preview" alt="Preview of the figure">
+            <div class="small text-muted tv-nb-summary mb-3"></div>
+            <input type="hidden" name="file"><input type="hidden" name="z"><input type="hidden" name="t">
+            <input type="hidden" name="c"><input type="hidden" name="mip"><input type="hidden" name="lo"><input type="hidden" name="hi">
+            <label class="form-label small fw-medium" for="tv-nb-caption">Caption or observation</label>
+            <textarea class="form-control mb-2" name="caption" id="tv-nb-caption" rows="3" placeholder="E.g. TNT between two HuH7 cells after 7 h H2O2"></textarea>
+            <label class="form-label small fw-medium" for="tv-nb-type">Entry type</label>
+            <select class="form-select form-select-sm" name="entry_type" id="tv-nb-type">
+              {% for value, label in entry_type_choices %}<option value="{{ value }}"{% if value == "observation" %} selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+            <div class="form-text">The figure is made again from the original file (up to 2048 px), with the scale bar drawn in. The entry lists the slice, channels and contrast, and links back to the file.</div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+            <button type="submit" class="btn btn-success"><i class="bi bi-journal-plus"></i> Add to notebook</button>
+          </div>
+        </form>
+      </div>
+    </div>
+    {% endif %}
     {% if viewer_files or other_images %}
     {# Picker: every image of the Files tab of this experiment and of the user's other experiments #}
     <div class="modal fade" id="tv-pick-modal" tabindex="-1" aria-labelledby="tv-pick-title">

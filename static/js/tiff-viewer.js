@@ -218,7 +218,14 @@
       const option = [...select.options].find((o) => o.dataset.id === String(fileId));
       if (option) { select.value = option.value; loadFile(); fillInfo(); }
     }
-    return { loadFile, show, loaded: () => info !== null };
+    // What is shown now (used by "Add to notebook").
+    function state() {
+      if (!info) return null;
+      const option = select.selectedOptions[0];
+      return { file: option.dataset.id, name: option.textContent, z: z.value, t: t.value, c: channel,
+               mip: mip.checked && info.z > 1 ? "1" : "", lo: lo.value, hi: hi.value, src: img.src, info };
+    }
+    return { loadFile, show, state, loaded: () => info !== null };
   }
 
   document.addEventListener("DOMContentLoaded", () => {
@@ -247,6 +254,18 @@
       if (window.ElnAnalysisTools) window.ElnAnalysisTools.open("viewer"); else start();
     });
     window.ElnTiffViewer = viewer;
+    // "Add to notebook": copy the current view into the form of the modal.
+    const nbModal = document.getElementById("tv-notebook-modal");
+    if (nbModal) nbModal.addEventListener("show.bs.modal", (e) => {
+      const s = viewer.state();
+      if (!s) { e.preventDefault(); return; }
+      const form = nbModal.querySelector("form");
+      ["file", "z", "t", "c", "mip", "lo", "hi"].forEach((k) => { form.elements[k].value = s[k]; });
+      nbModal.querySelector(".tv-nb-preview").src = s.src;
+      const where = s.info.z > 1 ? (s.mip ? `max projection of ${s.info.z} slices` : `slice ${+s.z + 1} of ${s.info.z}`) : "";
+      const chan = s.info.rgb || s.info.c === 1 ? "" : (s.c === "all" ? "all channels" : s.info.channels[+s.c]);
+      nbModal.querySelector(".tv-nb-summary").textContent = [s.name, where, chan].filter(Boolean).join(" · ");
+    });
     // Search box of the "Choose from Files" picker.
     const search = document.querySelector(".tv-pick-search");
     if (search) search.addEventListener("input", () => {
