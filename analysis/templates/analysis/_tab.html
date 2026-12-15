@@ -4,7 +4,7 @@ Analysis tab, organised like a toolbox: the home view is a grid of tool cards
 a link back to all tools. To add a workflow step later: add a card in the grid
 and a matching <section data-tool-panel="..."> below.
 Context from analysis.views.tab_context(): nd2_form, tool, fixed_settings,
-tiff_files (each with .made_by run or None), view_file, show_info, viewer_upload_categories; plus experiment and can_edit.
+viewer_files (each with .made_by run or None), other_images [(experiment, files)], view_file, show_info, viewer_upload_categories; plus experiment and can_edit.
 {% endcomment %}
 <div class="analysis-tools" data-analysis-tools data-initial-tool="{{ tool }}">
 
@@ -20,8 +20,8 @@ tiff_files (each with .made_by run or None), view_file, show_info, viewer_upload
     <button type="button" class="tool-card" data-open-tool="viewer">
       <span class="tool-icon tool-icon-viewer"><i class="bi bi-eye"></i></span>
       <span class="tool-title">View images</span>
-      <span class="tool-text">Look at the TIFF files of this experiment without downloading them: z-slices, channels, max projection, zoom. The (i) button tells where each file comes from.</span>
-      <span class="tool-count">{{ tiff_files|length }} TIFF file{{ tiff_files|length|pluralize }}</span>
+      <span class="tool-text">Look at TIFF, PNG or JPEG images of this or your other experiments without downloading them: z-slices, channels, max projection, zoom. The (i) button tells where each file comes from.</span>
+      <span class="tool-count">{{ viewer_files|length }} image{{ viewer_files|length|pluralize }} here{% if other_images %} · more in other experiments{% endif %}</span>
     </button>
     <div class="tool-card tool-card-soon" aria-disabled="true">
       <span class="tool-icon tool-icon-soon"><i class="bi bi-plus-lg"></i></span>
@@ -92,31 +92,37 @@ tiff_files (each with .made_by run or None), view_file, show_info, viewer_upload
       {% csrf_token %}
       <i class="bi bi-upload text-primary"></i>
       <label class="fw-semibold small mb-0" for="tv-upload-files">Add images to view</label>
-      <input class="form-control form-control-sm" type="file" name="files" id="tv-upload-files" accept=".tif,.tiff,image/tiff" multiple required>
+      <input class="form-control form-control-sm" type="file" name="files" id="tv-upload-files" accept=".tif,.tiff,.png,.jpg,.jpeg,.bmp,.webp,image/*" multiple required>
       <select class="form-select form-select-sm" name="category" aria-label="File category">
         {% for value, label in viewer_upload_categories %}<option value="{{ value }}"{% if value == "image" %} selected{% endif %}>{{ label }}</option>{% endfor %}
       </select>
       <input class="form-control form-control-sm" type="text" name="description" maxlength="300" placeholder="Description (optional)">
       <button class="btn btn-primary btn-sm" type="submit"><i class="bi bi-eye"></i> Upload and view</button>
-      <div class="w-100 small text-muted">TIFF files (.tif, .tiff), also z-stacks and several channels. No conversion needed; the file is also kept in the Files tab.</div>
+      <div class="w-100 small text-muted">TIFF (also z-stacks and several channels), PNG, JPEG, BMP or WebP. No conversion needed; the file is also kept in the Files tab.</div>
     </form>
     {% endif %}
     <div class="tiff-viewer" data-tiff-viewer data-initial="{{ view_file }}"{% if show_info %} data-show-info="1"{% endif %}>
-      {% if tiff_files %}
+      {% if viewer_files or other_images %}
       <div class="tv-header">
-        <select class="form-select form-select-sm tv-file" aria-label="TIFF file to show">
-          {% for a in tiff_files %}<option value="{% url 'analysis:tiff_info' experiment.pk a.pk %}" data-id="{{ a.pk }}">{{ a.original_name }}</option>{% endfor %}
+        <button type="button" class="btn btn-sm btn-light tv-pick-btn" data-bs-toggle="modal" data-bs-target="#tv-pick-modal" title="Choose an image from the Files of this or another experiment"><i class="bi bi-folder2-open"></i> Choose from Files</button>
+        <select class="form-select form-select-sm tv-file" aria-label="Image to show">
+          {% if viewer_files %}<optgroup label="This experiment">
+          {% for a in viewer_files %}<option value="{% url 'analysis:tiff_info' experiment.pk a.pk %}" data-id="{{ a.pk }}">{{ a.original_name }}</option>{% endfor %}
+          </optgroup>{% endif %}
+          {% for other, files in other_images %}<optgroup label="{{ other.identifier }} · {{ other.title|truncatechars:50 }}">
+          {% for a in files %}<option value="{% url 'analysis:tiff_info' other.pk a.pk %}" data-id="{{ a.pk }}">{{ a.original_name }}</option>{% endfor %}
+          </optgroup>{% endfor %}
         </select>
         <div class="btn-group btn-group-sm">
           <button class="btn btn-outline-light tv-info-btn" type="button" title="Where does this file come from? (provenance)" aria-pressed="false"><i class="bi bi-info-circle"></i></button>
           <button class="btn btn-outline-light tv-fit" type="button" title="Reset the display: whole image, centred in the frame"><i class="bi bi-arrow-counterclockwise"></i> Reset</button>
           <button class="btn btn-outline-light tv-one" type="button" title="Actual pixels (1:1)">1:1</button>
           <button class="btn btn-outline-light tv-full" type="button" title="Full screen"><i class="bi bi-arrows-fullscreen"></i></button>
-          <a class="btn btn-outline-light tv-download" title="Download the TIFF"><i class="bi bi-download"></i></a>
+          <a class="btn btn-outline-light tv-download" title="Download the file"><i class="bi bi-download"></i></a>
         </div>
       </div>
       <div class="tv-stage">
-        <img class="tv-image" alt="Selected TIFF plane" draggable="false">
+        <img class="tv-image" alt="Selected image" draggable="false">
         <div class="tv-zoombox">
           <div class="tv-zoom">
             <button type="button" class="tv-zoom-out" title="Zoom out"><i class="bi bi-dash-lg"></i></button>
@@ -149,11 +155,46 @@ tiff_files (each with .made_by run or None), view_file, show_info, viewer_upload
         </div>
         <div class="tv-meta small text-muted"></div>
       </div>
-      {% for f in tiff_files %}<template data-provenance="{{ f.pk }}">{% include "analysis/_provenance.html" %}</template>{% endfor %}
+      {% for f in viewer_files %}<template data-provenance="{{ f.pk }}">{% include "analysis/_provenance.html" %}</template>{% endfor %}
+      {% for other, files in other_images %}{% for f in files %}<template data-provenance="{{ f.pk }}">{% include "analysis/_provenance.html" %}</template>{% endfor %}{% endfor %}
       {% else %}
-      <div class="tv-empty"><i class="bi bi-image"></i><p>No TIFF file in this experiment yet.{% if can_edit %} Upload a TIFF above, or convert an .nd2 file, and it will be shown here.{% endif %}</p></div>
+      <div class="tv-empty"><i class="bi bi-image"></i><p>No image in this experiment yet.{% if can_edit %} Upload one above, or convert an .nd2 file, and it will be shown here.{% endif %}</p></div>
       {% endif %}
     </div>
+
+    {% if viewer_files or other_images %}
+    {# Picker: every image of the Files tab of this experiment and of the user's other experiments #}
+    <div class="modal fade" id="tv-pick-modal" tabindex="-1" aria-labelledby="tv-pick-title">
+      <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h2 class="modal-title h5" id="tv-pick-title"><i class="bi bi-folder2-open me-2"></i>Choose an image from Files</h2>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <input type="search" class="form-control form-control-sm mb-3 tv-pick-search" placeholder="Search by file name or experiment" aria-label="Search images">
+            {% if viewer_files %}
+            <div class="tv-pick-group">
+              <div class="eln-section-title">This experiment · {{ experiment.identifier }}</div>
+              <div class="tv-pick-grid">
+                {% for a in viewer_files %}{% include "analysis/_pick_tile.html" with exp=experiment %}{% endfor %}
+              </div>
+            </div>
+            {% endif %}
+            {% for other, files in other_images %}
+            <div class="tv-pick-group">
+              <div class="eln-section-title">{{ other.identifier }} · {{ other.title }}</div>
+              <div class="tv-pick-grid">
+                {% for a in files %}{% include "analysis/_pick_tile.html" with exp=other %}{% endfor %}
+              </div>
+            </div>
+            {% endfor %}
+            <p class="text-muted small tv-pick-none" hidden>No image matches.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+    {% endif %}
 
   </section>
 

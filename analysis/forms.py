@@ -63,23 +63,23 @@ class Nd2ToTiffForm(forms.Form):
         return data
 
 
-VIEWABLE_SUFFIXES = (".tif", ".tiff")
+from experiments.models import VIEWABLE_IMAGE_SUFFIXES
 
 
 class ViewerUploadForm(forms.Form):
-    """Upload TIFF images straight into the viewer, without a conversion run."""
+    """Upload images (TIFF, PNG, JPEG, ...) straight into the viewer, without a conversion run."""
 
     files = MultipleFileField(
-        label="TIFF images", help_text=uploads.help_text("TIFF only (.tif, .tiff). You can select several files."),
+        label="Images", help_text=uploads.help_text("TIFF, PNG, JPEG, BMP or WebP. You can select several files."),
     )
     category = forms.ChoiceField(choices=Attachment.Category.choices, initial=Attachment.Category.IMAGE)
     description = forms.CharField(required=False, max_length=300)
 
     def clean_files(self):
         files = self.cleaned_data["files"]
-        wrong = [f.name for f in files if not f.name.lower().endswith(VIEWABLE_SUFFIXES)]
+        wrong = [f.name for f in files if not f.name.lower().endswith(VIEWABLE_IMAGE_SUFFIXES)]
         if wrong:
-            raise forms.ValidationError(f"Only TIFF files can be shown in the viewer: {', '.join(wrong)}")
+            raise forms.ValidationError(f"The viewer shows TIFF, PNG, JPEG, BMP and WebP images only: {', '.join(wrong)}")
         too_big = uploads.too_big(files)
         if too_big:
             raise forms.ValidationError(f"Larger than {uploads.limit_label()}: {', '.join(too_big)}")

@@ -1,0 +1,7 @@
+{# One image in the "Choose from Files" picker. Context: a (Attachment), exp (its experiment). #}
+<button type="button" class="tv-pick-tile" data-view-file="{{ a.pk }}" data-bs-dismiss="modal"
+        data-search="{{ a.original_name|lower }} {{ exp.identifier|lower }} {{ exp.title|lower }}" title="{{ a.original_name }}">
+  <img src="{% url 'analysis:tiff_plane' exp.pk a.pk %}?mip=1&amp;size=160" alt="" loading="lazy">
+  <span class="tv-pick-name">{{ a.original_name }}</span>
+  <span class="tv-pick-meta">{{ a.size|filesizeformat }} · {{ a.uploaded_at|date:"Y-m-d" }}</span>
+</button>

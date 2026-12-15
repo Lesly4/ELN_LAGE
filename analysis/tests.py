@@ -347,7 +347,7 @@ class TiffViewerTests(TiffTestBase):
         small = PILImage.open(__import__("io").BytesIO(self.client.get(info["plane"] + "?size=20").content))
         self.assertEqual(max(small.size), 20)
 
-    def test_only_tiff_files_and_page_link(self):
+    def test_only_images_and_page_link(self):
         a = self.attach(self.paths[1].path)
         other = Attachment(experiment=self.experiment, uploaded_by=self.user, category="raw_data")
         other.fill_metadata(SimpleUploadedFile("x.nd2", b"x"))
@@ -384,7 +384,7 @@ class ViewerUploadTests(TiffTestBase):
 
     def test_wrong_extension_refused(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
-        self.upload(SimpleUploadedFile("photo.png", b"x"))
+        self.upload(SimpleUploadedFile("notes.docx", b"x"))
         self.assertFalse(Attachment.objects.exists())
 
     def test_unreadable_tiff_removed(self):
@@ -405,3 +405,59 @@ class ViewerUploadTests(TiffTestBase):
         self.client.force_login(other)
         response = self.upload(SimpleUploadedFile("cells.tif", Path(self.paths[0].path).read_bytes()))
         self.assertEqual(response.status_code, 403)
+
+
+class PictureAndOtherExperimentTests(TiffTestBase):
+    """PNG/JPEG in the viewer, and images of the user's other experiments."""
+
+    def picture(self, name, mode="RGB"):
+        import io
+        from PIL import Image as PILImage
+        im = PILImage.new(mode, (60, 40), (200, 30, 90) if mode == "RGB" else 120)
+        buf = io.BytesIO()
+        im.save(buf, "JPEG" if name.endswith(".jpg") else "PNG")
+        path = self.tmp / name
+        path.write_bytes(buf.getvalue())
+        return self.attach(path)
+
+    def test_png_and_jpeg_are_shown_with_their_colours(self):
+        import io
+        from PIL import Image as PILImage
+        for name in ("photo.png", "photo.jpg"):
+            a = self.picture(name)
+            info = self.client.get(reverse("analysis:tiff_info", args=[self.experiment.pk, a.pk])).json()
+            self.assertEqual((info["width"], info["height"], info["z"], info["rgb"]), (60, 40, 1, True))
+            self.assertEqual(info["default_contrast"], [0, 100])
+            png = self.client.get(info["plane"] + "?lo=0&hi=100")
+            self.assertEqual(png.status_code, 200)
+            r, g, b = PILImage.open(io.BytesIO(png.content)).convert("RGB").getpixel((5, 5))
+            # A uniform picture: the colour must stay (JPEG may move values a little).
+            self.assertTrue(r > g and r > b, (name, r, g, b))
+            # Without contrast parameters (thumbnails of the picker) the picture is shown as it is too.
+            plain = PILImage.open(io.BytesIO(self.client.get(info["plane"]).content)).convert("RGB").getpixel((5, 5))
+            self.assertTrue(all(abs(x - y) < 12 for x, y in zip(plain, (200, 30, 90))), (name, plain))
+        grey = self.picture("grey.png", mode="L")
+        info = self.client.get(reverse("analysis:tiff_info", args=[self.experiment.pk, grey.pk])).json()
+        self.assertFalse(info["rgb"])
+        page = self.client.get(self.experiment.get_absolute_url())
+        self.assertContains(page, "photo.png</option>")
+        self.assertContains(page, f'?view={grey.pk}#analysis')
+        self.assertContains(page, 'id="tv-pick-modal"')  # "Choose from Files" picker
+        self.assertContains(page, f'data-view-file="{grey.pk}" data-bs-dismiss="modal"')
+
+    def test_images_of_other_visible_experiments_only(self):
+        from projects.models import Project, ProjectMembership
+        mine = Experiment.objects.create(project=self.experiment.project, title="Other one", responsible=self.user, created_by=self.user)
+        stranger = User.objects.create_user("zed", password="pw-test-123")
+        closed_project = Project.objects.create(title="Closed", responsible=stranger, created_by=stranger)
+        ProjectMembership.objects.create(project=closed_project, user=stranger, role="owner")
+        hidden = Experiment.objects.create(project=closed_project, title="Hidden", responsible=stranger, created_by=stranger)
+        a = self.attach(self.paths[0].path); a.experiment = mine; a.save()
+        b = self.attach(self.paths[1].path); b.experiment = hidden; b.save()
+        page = self.client.get(self.experiment.get_absolute_url())
+        self.assertContains(page, f'label="{mine.identifier} · Other one"')
+        self.assertContains(page, reverse("analysis:tiff_info", args=[mine.pk, a.pk]))
+        self.assertContains(page, "From another experiment")
+        self.assertNotContains(page, "Hidden")
+        # Even with a guessed URL, the hidden experiment's image stays closed.
+        self.assertEqual(self.client.get(reverse("analysis:tiff_info", args=[hidden.pk, b.pk])).status_code, 404)

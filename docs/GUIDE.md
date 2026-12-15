@@ -1376,3 +1376,57 @@ should appear where people look at the result, not as a separate tool.
 - Old run links (`/<pk>/analysis/<run>/`, `AnalysisRun.get_absolute_url`)
   now open the viewer on the run's first TIFF with the panel open.
 - The Analysis tab counter now shows the number of TIFF images.
+
+## Step 39. PNG/JPEG in the viewer, and images from other experiments
+
+**Why:** Lesly wanted fewer constraints. The viewer should show ordinary
+pictures too, and images stored in the user's other experiments.
+
+**What changed**
+
+- `experiments/models.py`: `VIEWABLE_IMAGE_SUFFIXES` (.tif, .tiff, .png,
+  .jpg, .jpeg, .bmp, .webp) and `Attachment.is_viewable_image`. The eye and
+  (i) icons of the Files tab now appear on all these files.
+- `analysis/tiffview.py`: non-TIFF files are read with **Pillow** as one
+  plane, grey or RGB colour. They have no z, no channels and no pixel size,
+  so no scale bar. `describe()` returns `default_contrast`: `[0, 100]` for
+  pictures (shown as they are) and `[0.1, 99.9]` for TIFF (auto contrast).
+  The "Auto" link goes back to that default.
+- Colour images now use ONE contrast window for red, green and blue together.
+  Before, each colour was stretched on its own, which shifts the colours.
+- Upload bar: also accepts PNG, JPEG, BMP and WebP.
+- **Other experiments:** `other_images(user, experiment)` lists the images
+  of every experiment the user may see (`projects.permissions.visible`),
+  newest first, at most 500 (`OTHER_IMAGES_MAX`). In the file list they are
+  grouped by experiment (`<optgroup>`).
+  - Nothing is copied: the image is read through its OWN experiment's URL,
+    so the access check of that experiment applies. A guessed URL to an
+    experiment you are not a member of gives 404.
+  - Its (i) panel says which experiment it comes from, with a link to the
+    full record there.
+- Tests: `PictureAndOtherExperimentTests` (colours kept for PNG and JPEG,
+  grey PNG, other experiments listed, hidden ones not). 156 tests.
+
+**Limits:** pictures are shown at 8 bits; a 16-bit grey PNG is shown with
+auto contrast mapping like a TIFF. Pillow refuses extremely large pictures
+(about 180 million pixels) as a safety measure ("decompression bomb").
+
+## Step 40. "Choose from Files" picker in the viewer
+
+**Why:** in Step 39 the images of the Files tabs were only added to the
+viewer's drop-down list, which Lesly could not find. A visible button is
+clearer.
+
+**What changed**
+
+- A **Choose from Files** button in the viewer bar opens a window with a
+  thumbnail of every image of this experiment's Files tab, then of each of
+  your other experiments, with a search box (file name or experiment).
+  Clicking a thumbnail closes the window and shows the image.
+- `analysis/_pick_tile.html`: one thumbnail. The picture is the normal plane
+  URL with `?mip=1&size=160` (small max projection) and `loading="lazy"`, so
+  only the thumbnails you scroll to are produced.
+- Fix: a plane asked WITHOUT contrast parameters now uses the file's own
+  default (`default_contrast`), so thumbnails of photos keep their colours.
+- 8-bit pictures (PNG, JPEG ...): the black and white points are a share of
+  0-255, so 0-100 % shows the picture exactly as it is.

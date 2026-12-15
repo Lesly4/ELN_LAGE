@@ -551,3 +551,15 @@ button.tool-card:hover, button.tool-card:focus-visible { box-shadow: 0 6px 18px 
 .prov-input { margin: .4rem 0; }
 .prov-table th { width: 5.5rem; font-weight: 500; color: #5b6b7d; }
 .prov-table td, .prov-table th { padding: .15rem .3rem; }
+
+/* "Choose from Files" picker of the image viewer */
+.tv-header .tv-pick-btn { white-space: nowrap; }
+.tv-pick-group { margin-bottom: 1rem; }
+.tv-pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: .6rem; }
+.tv-pick-tile { display: flex; flex-direction: column; align-items: stretch; text-align: left; padding: .4rem; border: 1px solid var(--eln-border);
+  border-radius: .5rem; background: #fff; font-size: .78rem; }
+.tv-pick-tile:hover, .tv-pick-tile:focus { border-color: var(--bs-primary); box-shadow: 0 0 0 2px rgba(13,110,253,.15); }
+.tv-pick-tile img { width: 100%; aspect-ratio: 1; object-fit: contain; background: #05090f; border-radius: .3rem; margin-bottom: .3rem; }
+.tv-pick-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tv-pick-meta { color: #6c7a89; }
+.tv-pick-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

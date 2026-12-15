@@ -35,13 +35,15 @@
       info = await response.json();
       if (!response.ok) { status.textContent = info.error || "This file cannot be shown."; spinner.style.display = "none"; return; }
       $(".tv-download").href = info.download;
+      // TIFF: auto contrast; PNG/JPEG: shown as they are (0-100 %).
+      [lo.value, hi.value] = info.default_contrast || [0.1, 99.9];
       z.max = info.z - 1; z.value = Math.floor((info.z - 1) / 2);
       zGo.max = info.z;
       t.max = info.t - 1; t.value = 0;
       $(".tv-z-row").style.display = info.z > 1 ? "" : "none";
       $(".tv-t-row").style.display = info.t > 1 ? "" : "none";
       buildChannels();
-      const meta = [`${info.width} × ${info.height} px`, `${info.z} slice${info.z > 1 ? "s" : ""}`, `${info.c} channel${info.c > 1 ? "s" : ""}`, info.dtype];
+      const meta = [`${info.width} × ${info.height} px`, `${info.z} slice${info.z > 1 ? "s" : ""}`, info.rgb ? "RGB colour" : `${info.c} channel${info.c > 1 ? "s" : ""}`, info.dtype];
       if (info.pixel_size_um) meta.push(`${info.pixel_size_um.toPrecision(4)} µm/pixel`);
       if (info.z_step_um && info.z > 1) meta.push(`z-step ${info.z_step_um} µm`);
       $(".tv-meta").textContent = meta.join(" · ");
@@ -177,7 +179,7 @@
       if (document.fullscreenElement) document.exitFullscreen(); else root.requestFullscreen();
     });
     document.addEventListener("fullscreenchange", () => setTimeout(() => { if (info) fit(); }, 100));
-    $(".tv-auto").addEventListener("click", () => { lo.value = 0.1; hi.value = 99.9; render(true); });
+    $(".tv-auto").addEventListener("click", () => { [lo.value, hi.value] = (info && info.default_contrast) || [0.1, 99.9]; render(true); });
     [z, t, lo, hi].forEach((el) => el.addEventListener("input", () => render(false)));
     mip.addEventListener("change", () => render(true));
     // Jump to a typed slice (1 to N); out-of-range numbers are clamped.
@@ -245,5 +247,17 @@
       if (window.ElnAnalysisTools) window.ElnAnalysisTools.open("viewer"); else start();
     });
     window.ElnTiffViewer = viewer;
+    // Search box of the "Choose from Files" picker.
+    const search = document.querySelector(".tv-pick-search");
+    if (search) search.addEventListener("input", () => {
+      const q = search.value.trim().toLowerCase();
+      let shown = 0;
+      document.querySelectorAll(".tv-pick-group").forEach((g) => {
+        let n = 0;
+        g.querySelectorAll(".tv-pick-tile").forEach((t) => { const ok = !q || t.dataset.search.includes(q); t.hidden = !ok; n += ok; });
+        g.hidden = n === 0; shown += n;
+      });
+      document.querySelector(".tv-pick-none").hidden = shown > 0;
+    });
   });
 })();

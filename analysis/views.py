@@ -14,21 +14,39 @@ from django.db import transaction
 from django.urls import reverse
 from django.views import View
 
-from experiments.models import Attachment, Experiment
-from projects.permissions import ExperimentAccessMixin, Role
+from experiments.models import VIEWABLE_IMAGE_SUFFIXES, Attachment, Experiment
+from projects.permissions import ExperimentAccessMixin, Role, visible
 
 from . import tiffview
 from .forms import Nd2ToTiffForm, ViewerUploadForm
 from .models import AnalysisRun
 from .services import FIXED_LABELS, FIXED_SETTINGS, run_nd2_to_tiff
 
-TIFF_SUFFIXES = (".tif", ".tiff")
 TOOLS = ("convert", "viewer")  # the cards of the Analysis tab
 
 
-def tiff_files(experiment):
-    return [a for a in experiment.attachments.active().order_by("-uploaded_at")
-            if a.original_name.lower().endswith(TIFF_SUFFIXES)]
+OTHER_IMAGES_MAX = 500  # images listed from the user's other experiments (newest first)
+IMAGE_NAME_REGEX = r"\.(" + "|".join(s.lstrip(".") for s in VIEWABLE_IMAGE_SUFFIXES) + r")$"
+
+
+def viewer_files(experiment):
+    """Images of this experiment that the viewer can show (TIFF, PNG, JPEG, ...)."""
+    return list(experiment.attachments.active().filter(original_name__iregex=IMAGE_NAME_REGEX)
+                .order_by("-uploaded_at"))
+
+
+def other_images(user, experiment):
+    """Images of the OTHER experiments this user may see, grouped by experiment.
+    They are shown in place (nothing is copied); access is checked again when
+    an image is opened, through its own experiment's URL."""
+    files = (visible(Attachment.objects.active(), user, path="experiment__project")
+             .filter(experiment__is_deleted=False, original_name__iregex=IMAGE_NAME_REGEX)
+             .exclude(experiment=experiment).select_related("experiment", "uploaded_by")
+             .order_by("-uploaded_at")[:OTHER_IMAGES_MAX])
+    groups = {}
+    for f in files:
+        groups.setdefault(f.experiment, []).append(f)
+    return sorted(groups.items(), key=lambda item: item[0].identifier)
 
 
 def failure_reason(run):
@@ -51,7 +69,7 @@ def tab_context(request, experiment):
         run.input_rows = [(a, run.input_info.get(str(a.pk), {})) for a in run.inputs.all()]
         for output in run.outputs.all():
             made_by[output.file_id] = run
-    files = tiff_files(experiment)
+    files = viewer_files(experiment)
     for f in files:
         f.made_by = made_by.get(f.pk)
         if f.made_by:
@@ -66,7 +84,8 @@ def tab_context(request, experiment):
         "tool": tool,
         "nd2_form": Nd2ToTiffForm(experiment=experiment, initial={"inputs": [int(convert)]} if convert.isdigit() else None),
         "fixed_settings": [(FIXED_LABELS[k], v) for k, v in FIXED_SETTINGS.items()],
-        "tiff_files": files,
+        "viewer_files": files,
+        "other_images": other_images(request.user, experiment),
         "viewer_upload_categories": Attachment.Category.choices,
         "view_file": view_file if view_file.isdigit() else "",
         "show_info": request.GET.get("info") == "1",
@@ -120,10 +139,10 @@ class Nd2ToTiffView(LoginRequiredMixin, ExperimentAccessMixin, View):
 
 
 class ViewerUploadView(LoginRequiredMixin, ExperimentAccessMixin, View):
-    """Upload TIFF images from the viewer and show the first one at once.
+    """Upload images (TIFF, PNG, JPEG ...) from the viewer and show the first one at once.
 
     Each file is opened with the viewer's own reader before it is kept: a file
-    that is not a readable TIFF is refused and removed, so the viewer list only
+    that cannot be read as an image is refused and removed, so the viewer list only
     holds images it can show. All-or-nothing, like the conversion.
     """
 
@@ -178,7 +197,7 @@ class RunDetailView(LoginRequiredMixin, ExperimentAccessMixin, View):
 
 
 # ---------------------------------------------------------------------------
-# Image viewer (TIFF files of the experiment, shown in the page)
+# Image viewer (TIFF, PNG, JPEG ... of the experiment, shown in the page)
 # ---------------------------------------------------------------------------
 
 
@@ -188,8 +207,8 @@ class TiffMixin(LoginRequiredMixin, ExperimentAccessMixin):
     def tiff(self, pk, file_pk):
         attachment = get_object_or_404(Attachment.objects.active(), pk=file_pk, experiment_id=pk,
                                        experiment__is_deleted=False)
-        if not attachment.original_name.lower().endswith(TIFF_SUFFIXES):
-            raise Http404("Only TIFF files can be shown in the viewer.")
+        if not attachment.is_viewable_image:
+            raise Http404("This file type cannot be shown in the viewer.")
         return attachment
 
 
@@ -199,8 +218,10 @@ def _int(request, name, default=0):
 
 
 def _float(request, name, default, low, high):
+    if name not in request.GET:
+        return default
     try:
-        return min(max(float(request.GET.get(name, default)), low), high)
+        return min(max(float(request.GET[name]), low), high)
     except ValueError:
         return default
 
@@ -233,7 +254,7 @@ class TiffPlaneView(TiffMixin, View):
             png, limits = tiffview.render_png(
                 attachment.file.path, z=_int(request, "z"), t=_int(request, "t"), channel=channel,
                 project=request.GET.get("mip") == "1",
-                low_pct=_float(request, "lo", 0.1, 0, 50), high_pct=_float(request, "hi", 99.9, 50, 100),
+                low_pct=_float(request, "lo", None, 0, 50), high_pct=_float(request, "hi", None, 50, 100),
                 max_side=_int(request, "size", 1600),
             )
         except tiffview.ViewError as exc:
