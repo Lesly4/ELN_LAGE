@@ -4,7 +4,7 @@ Analysis tab, organised like a toolbox: the home view is a grid of tool cards
 a link back to all tools. To add a workflow step later: add a card in the grid
 and a matching <section data-tool-panel="..."> below.
 Context from analysis.views.tab_context(): analysis_runs, nd2_form, tool,
-fixed_settings, tiff_files, open_run, view_file; plus experiment and can_edit.
+fixed_settings, tiff_files, open_run, view_file, viewer_upload_categories; plus experiment and can_edit.
 {% endcomment %}
 <div class="analysis-tools" data-analysis-tools data-initial-tool="{{ tool }}">
 
@@ -93,6 +93,20 @@ fixed_settings, tiff_files, open_run, view_file; plus experiment and can_edit.
       <span class="tool-icon tool-icon-viewer small-icon"><i class="bi bi-eye"></i></span>
       <h2>View images</h2>
     </div>
+    {% if can_edit %}
+    <form class="tv-upload" method="post" enctype="multipart/form-data" action="{% url 'analysis:view_upload' experiment.pk %}" data-upload-progress="Upload complete. Checking the image...">
+      {% csrf_token %}
+      <i class="bi bi-upload text-primary"></i>
+      <label class="fw-semibold small mb-0" for="tv-upload-files">Add images to view</label>
+      <input class="form-control form-control-sm" type="file" name="files" id="tv-upload-files" accept=".tif,.tiff,image/tiff" multiple required>
+      <select class="form-select form-select-sm" name="category" aria-label="File category">
+        {% for value, label in viewer_upload_categories %}<option value="{{ value }}"{% if value == "image" %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+      <input class="form-control form-control-sm" type="text" name="description" maxlength="300" placeholder="Description (optional)">
+      <button class="btn btn-primary btn-sm" type="submit"><i class="bi bi-eye"></i> Upload and view</button>
+      <div class="w-100 small text-muted">TIFF files (.tif, .tiff), also z-stacks and several channels. No conversion needed; the file is also kept in the Files tab.</div>
+    </form>
+    {% endif %}
     <div class="tiff-viewer" data-tiff-viewer data-initial="{{ view_file }}">
       {% if tiff_files %}
       <div class="tv-header">
@@ -123,6 +137,7 @@ fixed_settings, tiff_files, open_run, view_file; plus experiment and can_edit.
       <div class="tv-controls">
         <div class="tv-row tv-z-row">
           <label>Z</label><input type="range" class="form-range tv-z" min="0" value="0"><span class="tv-z-value"></span>
+          <label class="tv-z-go-label small" for="tv-z-go">Go to</label><input type="number" class="form-control form-control-sm tv-z-go" id="tv-z-go" min="1" step="1" inputmode="numeric" title="Type a slice number and press Enter">
           <div class="form-check form-switch ms-2 mb-0"><input class="form-check-input tv-mip" type="checkbox" id="tv-mip"><label class="form-check-label small" for="tv-mip">Max projection</label></div>
         </div>
         <div class="tv-row tv-t-row"><label>Time</label><input type="range" class="form-range tv-t" min="0" value="0"><span class="tv-t-value"></span></div>
@@ -136,7 +151,7 @@ fixed_settings, tiff_files, open_run, view_file; plus experiment and can_edit.
         <div class="tv-meta small text-muted"></div>
       </div>
       {% else %}
-      <div class="tv-empty"><i class="bi bi-image"></i><p>No TIFF file in this experiment yet.{% if can_edit %} Convert an .nd2 file and the result will be shown here.{% endif %}</p></div>
+      <div class="tv-empty"><i class="bi bi-image"></i><p>No TIFF file in this experiment yet.{% if can_edit %} Upload a TIFF above, or convert an .nd2 file, and it will be shown here.{% endif %}</p></div>
       {% endif %}
     </div>
 

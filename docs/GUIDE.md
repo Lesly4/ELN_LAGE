@@ -1299,3 +1299,48 @@ display.
   view.
 - Reset changes only the size and position. Channel, z-slice, max projection
   and contrast stay as they are (contrast has its own "Auto" link).
+
+## Step 36. Go to a slice by number
+
+**Why:** in a stack of 29 or more slices, dragging the Z slider to one exact
+slice is slow. Lesly asked for a small box to type the slice number.
+
+**What changed**
+
+- `_tab.html`: a "Go to" number box (`.tv-z-go`) between the slice counter
+  (`15/29`) and the Max projection switch.
+- `tiff-viewer.js`, `goToSlice()`:
+  - The user types a number from 1 to N (people count slices from 1; the
+    code and the server count from 0, so it sets `z.value = n - 1`).
+  - Enter, Tab or clicking elsewhere applies it. A number out of range is
+    clamped (99 in a 29-slice stack gives 29; 0 gives 1). An empty box goes
+    back to the current slice.
+  - The box follows the slider when the slider moves, but not while the user
+    is typing in it.
+  - The box is disabled with Max projection, like the slider.
+
+## Step 37. Upload images straight into the viewer
+
+**Why:** an experimentalist may already have TIFF files (exported from Fiji,
+NIS-Elements or another microscope) and only wants to look at them. Lesly
+asked for an upload in the View images tool, with no conversion needed.
+
+**What changed**
+
+- `analysis/forms.py`: `ViewerUploadForm` (files, category, description).
+  Only `.tif` / `.tiff` are accepted, with the same size limit as all uploads.
+- `analysis/views.py`: `ViewerUploadView` (URL `/<pk>/analysis/view-upload/`,
+  editors only).
+  - Each file is saved as a normal `Attachment`, so it also appears in the
+    Files tab, with its SHA-256 checksum.
+  - Each file is then opened with the viewer's reader (`tiffview.describe`).
+    If one cannot be read, NOTHING is kept: the database rows are rolled back
+    (`transaction.atomic`) and the saved files are deleted from storage.
+  - On success, the page opens the viewer on the first uploaded image.
+- `_tab.html`: an "Add images to view" bar above the viewer. It uses
+  `data-upload-progress`, so big files show the progress bar.
+- Tests: `ViewerUploadTests` (upload opens the viewer, wrong extension
+  refused, unreadable TIFF removed, viewers cannot upload). 154 tests.
+
+**Limit:** the viewer shows TIFF only. PNG and JPEG already have a preview in
+the Files tab; .nd2 still needs the conversion tool.

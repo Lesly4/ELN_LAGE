@@ -10,6 +10,7 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
+from django.db import transaction
 from django.urls import reverse
 from django.views import View
 
@@ -17,7 +18,7 @@ from experiments.models import Attachment, Experiment
 from projects.permissions import ExperimentAccessMixin, Role
 
 from . import tiffview
-from .forms import Nd2ToTiffForm
+from .forms import Nd2ToTiffForm, ViewerUploadForm
 from .models import AnalysisRun
 from .services import FIXED_LABELS, FIXED_SETTINGS, run_nd2_to_tiff
 
@@ -51,6 +52,7 @@ def tab_context(request, experiment):
         "nd2_form": Nd2ToTiffForm(experiment=experiment, initial={"inputs": [int(convert)]} if convert.isdigit() else None),
         "fixed_settings": [(FIXED_LABELS[k], v) for k, v in FIXED_SETTINGS.items()],
         "tiff_files": tiff_files(experiment),
+        "viewer_upload_categories": Attachment.Category.choices,
         "open_run": int(open_run) if open_run.isdigit() else None,
         "view_file": view_file if view_file.isdigit() else "",
     }
@@ -100,6 +102,56 @@ class Nd2ToTiffView(LoginRequiredMixin, ExperimentAccessMixin, View):
             return redirect(tab_url(experiment, tool="viewer", run=run.pk, view=first.file_id if first else ""))
         messages.error(request, "The conversion failed; no TIFF was kept. The reason is shown in the run.")
         return redirect(tab_url(experiment, tool="history", run=run.pk))
+
+
+class ViewerUploadView(LoginRequiredMixin, ExperimentAccessMixin, View):
+    """Upload TIFF images from the viewer and show the first one at once.
+
+    Each file is opened with the viewer's own reader before it is kept: a file
+    that is not a readable TIFF is refused and removed, so the viewer list only
+    holds images it can show. All-or-nothing, like the conversion.
+    """
+
+    required_role = Role.EDITOR
+
+    def get(self, request, pk):
+        return redirect(tab_url(get_object_or_404(Experiment, pk=pk), tool="viewer"))
+
+    def post(self, request, pk):
+        experiment = get_object_or_404(Experiment, pk=pk)
+        form = ViewerUploadForm(request.POST, request.FILES)
+        if not form.is_valid():
+            for errors in form.errors.values():
+                for error in errors:
+                    messages.error(request, error)
+            return redirect(tab_url(experiment, tool="viewer"))
+        saved, first_pk = [], None
+        try:
+            with transaction.atomic():
+                for uploaded in form.cleaned_data["files"]:
+                    attachment = Attachment(
+                        experiment=experiment, category=form.cleaned_data["category"],
+                        description=form.cleaned_data["description"] or "Uploaded from the image viewer",
+                        uploaded_by=request.user,
+                    )
+                    attachment.fill_metadata(uploaded)
+                    attachment.file.save(uploaded.name, uploaded, save=False)
+                    saved.append(attachment.file.name)
+                    attachment.save()
+                    first_pk = first_pk or attachment.pk
+                    try:
+                        tiffview.describe(attachment.file.path)
+                    except tiffview.ViewError as exc:
+                        raise tiffview.ViewError(f"{uploaded.name}: {exc}") from exc
+        except tiffview.ViewError as exc:
+            storage = Attachment._meta.get_field("file").storage
+            for name in saved:  # the database rows were rolled back; remove the files too
+                storage.delete(name)
+            messages.error(request, f"Nothing was uploaded. {exc}")
+            return redirect(tab_url(experiment, tool="viewer"))
+        n = len(saved)
+        messages.success(request, f"{n} image{'s' if n > 1 else ''} uploaded. You can also find {'them' if n > 1 else 'it'} in the Files tab.")
+        return redirect(tab_url(experiment, tool="viewer", view=first_pk))
 
 
 class RunDetailView(LoginRequiredMixin, ExperimentAccessMixin, View):

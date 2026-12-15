@@ -61,3 +61,26 @@ class Nd2ToTiffForm(forms.Form):
         if not data.get("multipage") and not data.get("per_channel"):
             raise forms.ValidationError("Choose at least one kind of TIFF output.")
         return data
+
+
+VIEWABLE_SUFFIXES = (".tif", ".tiff")
+
+
+class ViewerUploadForm(forms.Form):
+    """Upload TIFF images straight into the viewer, without a conversion run."""
+
+    files = MultipleFileField(
+        label="TIFF images", help_text=uploads.help_text("TIFF only (.tif, .tiff). You can select several files."),
+    )
+    category = forms.ChoiceField(choices=Attachment.Category.choices, initial=Attachment.Category.IMAGE)
+    description = forms.CharField(required=False, max_length=300)
+
+    def clean_files(self):
+        files = self.cleaned_data["files"]
+        wrong = [f.name for f in files if not f.name.lower().endswith(VIEWABLE_SUFFIXES)]
+        if wrong:
+            raise forms.ValidationError(f"Only TIFF files can be shown in the viewer: {', '.join(wrong)}")
+        too_big = uploads.too_big(files)
+        if too_big:
+            raise forms.ValidationError(f"Larger than {uploads.limit_label()}: {', '.join(too_big)}")
+        return files

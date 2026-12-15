@@ -532,3 +532,15 @@ button.tool-card:hover, button.tool-card:focus-visible { box-shadow: 0 6px 18px 
 
 /* Reset button of the image viewer: highlighted once the user zoomed or moved the image */
 .tiff-viewer .tv-fit.tv-changed { background: #f0b429; border-color: #f0b429; color: #1b1b1b; }
+
+/* Box to type a slice number next to the Z slider */
+.tv-row > label.tv-z-go-label { width: auto; margin-left: .4rem; }
+.tiff-viewer .tv-z-go { width: 4.8rem; background: #0f1b2b; color: #e6edf5; border-color: #3a4d66; font-variant-numeric: tabular-nums; }
+.tiff-viewer .tv-z-go:disabled { opacity: .45; }
+
+/* Upload bar above the image viewer */
+.tv-upload { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .6rem .8rem; margin-bottom: .8rem;
+  background: #f4f8fc; border: 1px dashed #9cbbe0; border-radius: .6rem; }
+.tv-upload input[type=file] { flex: 1 1 16rem; }
+.tv-upload select { flex: 0 0 12rem; width: 12rem; }
+.tv-upload input[type=text] { flex: 1 1 12rem; }

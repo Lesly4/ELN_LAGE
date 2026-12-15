@@ -270,8 +270,8 @@ class CheckConversionCommandTests(TestCase):
             self.call()
 
 
-class TiffViewerTests(TestCase):
-    """The viewer engine (analysis/tiffview.py) and its two URLs."""
+class TiffTestBase(TestCase):
+    """A user, an experiment and a converted test stack, in a private MEDIA dir."""
 
     def setUp(self):
         self.media = tempfile.mkdtemp()
@@ -296,6 +296,10 @@ class TiffViewerTests(TestCase):
             a.file.save(Path(path).name, f, save=False)
         a.save()
         return a
+
+
+class TiffViewerTests(TiffTestBase):
+    """The viewer engine (analysis/tiffview.py) and its two URLs."""
 
     def test_describe_hyperstack(self):
         from . import tiffview
@@ -349,3 +353,48 @@ class TiffViewerTests(TestCase):
         page = self.client.get(self.experiment.get_absolute_url())
         self.assertContains(page, f'?view={a.pk}#analysis')  # eye icon in the Files tab
         self.assertContains(page, "stack_C1-DAPI.tif</option>")
+
+
+class ViewerUploadTests(TiffTestBase):
+    """Uploading TIFFs straight into the viewer (no conversion)."""
+
+    def url(self):
+        return reverse("analysis:view_upload", args=[self.experiment.pk])
+
+    def upload(self, *files):
+        return self.client.post(self.url(), {"files": list(files), "category": "image", "description": ""})
+
+    def test_upload_tiff_opens_viewer(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        data = Path(self.paths[0].path).read_bytes()
+        response = self.upload(SimpleUploadedFile("cells.tif", data, content_type="image/tiff"))
+        a = Attachment.objects.get(original_name="cells.tif")
+        self.assertEqual(a.category, "image")
+        self.assertRedirects(response, f"{self.experiment.get_absolute_url()}?tool=viewer&view={a.pk}#analysis",
+                             fetch_redirect_response=False)
+        info = self.client.get(reverse("analysis:tiff_info", args=[self.experiment.pk, a.pk])).json()
+        self.assertEqual(info["z"], 4)
+
+    def test_wrong_extension_refused(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        self.upload(SimpleUploadedFile("photo.png", b"x"))
+        self.assertFalse(Attachment.objects.exists())
+
+    def test_unreadable_tiff_removed(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        good = SimpleUploadedFile("good.tif", Path(self.paths[0].path).read_bytes())
+        bad = SimpleUploadedFile("broken.tif", b"not a tiff at all")
+        response = self.upload(good, bad)
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(Attachment.objects.exists())  # all-or-nothing
+        leftover = [p for p in Path(self.media).rglob("*.tif")]
+        self.assertEqual(leftover, [])
+
+    def test_viewer_cannot_upload(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from projects.models import ProjectMembership
+        other = User.objects.create_user("viewer1", password="pw-test-123")
+        ProjectMembership.objects.create(project=self.experiment.project, user=other, role="viewer")
+        self.client.force_login(other)
+        response = self.upload(SimpleUploadedFile("cells.tif", Path(self.paths[0].path).read_bytes()))
+        self.assertEqual(response.status_code, 403)
