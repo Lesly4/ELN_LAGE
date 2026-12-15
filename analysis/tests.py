@@ -132,6 +132,7 @@ class Nd2WorkflowTests(TestCase):
         page = self.client.get(run.get_absolute_url())
         self.assertContains(page, "HuH7_ctrl_C1-DAPI.tif")
         self.assertContains(page, "Denoise.ai")
+        self.assertNotContains(page, "run-log")  # no log block on a finished run
         detail = self.client.get(self.experiment.get_absolute_url())
         self.assertContains(detail, "Convert .nd2 to TIFF")
         self.assertContains(detail, f"#{run.pk} Convert Nikon .nd2 to TIFF")
@@ -160,7 +161,9 @@ class Nd2WorkflowTests(TestCase):
         self.assertTrue(Attachment.objects.filter(category="raw_data").exists())
         self.assertFalse(Attachment.objects.filter(category="processed").exists())
         self.assertFalse(Entry.objects.exists())
-        self.assertContains(self.client.get(response.url), "Failed")
+        page = self.client.get(response.url)
+        self.assertContains(page, "Why it failed")
+        self.assertContains(page, "not a Nikon .nd2 file")
 
     @mock.patch("analysis.converters.read_nd2")
     def test_error_in_second_file_removes_tiffs_of_first(self, reader):
@@ -207,3 +210,45 @@ class Nd2WorkflowTests(TestCase):
         stranger = User.objects.create_user("sam", password="pw-test-123")
         self.client.force_login(stranger)
         self.assertEqual(self.client.get(run.get_absolute_url()).status_code, 404)
+
+
+class CheckConversionCommandTests(TestCase):
+    def setUp(self):
+        self.media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.media, True)
+        media_override = override_settings(MEDIA_ROOT=self.media)
+        media_override.enable()
+        self.addCleanup(media_override.disable)
+        user = User.objects.create_user("cc")
+        self.experiment = Experiment.objects.create(project=default_project(), title="C", responsible=user, created_by=user)
+        source = Attachment(experiment=self.experiment, uploaded_by=user, category="raw_data")
+        upload = SimpleUploadedFile("p.nd2", b"x")
+        source.fill_metadata(upload)
+        source.file.save("p.nd2", upload, save=False)
+        source.save()
+        self.image = fake_image(axes="PZCYX", shape=(2, 3, 2, 8, 10))
+        from .services import run_nd2_to_tiff
+        with mock.patch("analysis.converters.read_nd2", return_value=self.image):
+            self.run_obj = run_nd2_to_tiff(self.experiment, user, [source], True, True, add_entry=False)
+
+    def call(self):
+        from io import StringIO
+        from django.core.management import call_command
+        out = StringIO()
+        with mock.patch("analysis.converters.read_nd2", return_value=self.image):
+            call_command("check_conversion", str(self.run_obj.pk), stdout=out)
+        return out.getvalue()
+
+    def test_identical_files_pass(self):
+        self.assertEqual(self.run_obj.outputs.count(), 6)
+        self.assertIn("OK, 6 TIFF files identical", self.call())
+
+    def test_changed_pixels_are_reported(self):
+        from django.core.management.base import CommandError
+        output = self.run_obj.outputs.get(kind="channel", channel="WGA 488", position=2)
+        path = output.file.file.path
+        data = tifffile.imread(path)
+        data[0, 0, 0] += 1
+        tifffile.imwrite(path, data, imagej=True, metadata={"axes": "ZYX"})
+        with self.assertRaises(CommandError):
+            self.call()

@@ -1,7 +1,7 @@
 from django import forms
-from django.conf import settings
 from django.urls import reverse
 
+from . import uploads
 from .identifiers import clean_free_identifier
 from .models import Attachment, Entry, Experiment, Sample
 from .richtext import is_empty, sanitize
@@ -166,7 +166,7 @@ class MultipleFileField(forms.FileField):
 
 
 class AttachmentUploadForm(BootstrapMixin, forms.Form):
-    files = MultipleFileField(label="Files", help_text=f"You can select several files. Max {settings.ELN_MAX_UPLOAD_MB} MB each.")
+    files = MultipleFileField(label="Files", help_text=uploads.help_text())
     category = forms.ChoiceField(choices=Attachment.Category.choices, initial=Attachment.Category.IMAGE)
     description = forms.CharField(required=False, max_length=300)
     entry = forms.ModelChoiceField(queryset=Entry.objects.none(), required=False,
@@ -178,10 +178,9 @@ class AttachmentUploadForm(BootstrapMixin, forms.Form):
 
     def clean_files(self):
         files = self.cleaned_data["files"]
-        limit = settings.ELN_MAX_UPLOAD_MB * 1024 * 1024
-        too_big = [f.name for f in files if f.size > limit]
+        too_big = uploads.too_big(files)
         if too_big:
-            raise forms.ValidationError(f"Larger than {settings.ELN_MAX_UPLOAD_MB} MB: {', '.join(too_big)}")
+            raise forms.ValidationError(f"Larger than {uploads.limit_label()}: {', '.join(too_big)}")
         return files
 
 

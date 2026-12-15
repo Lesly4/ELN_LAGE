@@ -108,7 +108,7 @@ source .venv/bin/activate        # 2. activate it (in every new terminal)
 pip install -r requirements.txt  # 3. install the dependencies
 python manage.py migrate         # 4. create or update the database tables
 python manage.py createsuperuser # 5. create the administrator account
-python manage.py test            # 6. optional: 139 tests should pass
+python manage.py test            # 6. optional: 145 tests should pass
 python manage.py runserver 8001  # 7. open http://127.0.0.1:8001/
 ```
 
@@ -144,7 +144,7 @@ docs/GUIDE.md  step-by-step explanation of how this was built and why
 | `DJANGO_BEHIND_PROXY` | `0` | set `1` when a reverse proxy handles HTTPS |
 | `DJANGO_HSTS_SECONDS` | `3600` | HSTS duration when `DJANGO_DEBUG=0` |
 | `DJANGO_MEDIA_ROOT` | `media/` | where uploaded files are stored |
-| `ELN_MAX_UPLOAD_MB` | `100` | max size per uploaded file |
+| `ELN_MAX_UPLOAD_MB` | `10240` (10 GB) | max size per uploaded file; `0` = no limit. On a server also raise Nginx `client_max_body_size` |
 | `ELN_ALLOW_SIGNUP` | `1` | set `0` so only administrators create accounts |
 | `DB_ENGINE` | (SQLite) | set `postgresql` to use PostgreSQL |
 | `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT` | | PostgreSQL connection |
@@ -180,5 +180,5 @@ Exact versions are pinned in `requirements.txt`.
 
 ## Learning guide
 
-`docs/GUIDE.md` explains each step (30 so far): what was built, why, which
+`docs/GUIDE.md` explains each step (31 so far): what was built, why, which
 files changed, and how to try it yourself.

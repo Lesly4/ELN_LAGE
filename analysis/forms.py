@@ -1,6 +1,6 @@
 from django import forms
-from django.conf import settings
 
+from experiments import uploads
 from experiments.forms import MultipleFileField
 from experiments.models import Attachment
 
@@ -17,8 +17,7 @@ class Nd2ToTiffForm(forms.Form):
     )
     new_files = MultipleFileField(
         required=False, label="Or upload new .nd2 files",
-        help_text=f"You can select several files. Max {settings.ELN_MAX_UPLOAD_MB} MB each "
-                  "(an administrator can raise this with ELN_MAX_UPLOAD_MB).",
+        help_text=uploads.help_text("You can select several files, also very large ones."),
     )
     multipage = forms.BooleanField(
         required=False, initial=True, label="One multipage TIFF per image",
@@ -50,10 +49,9 @@ class Nd2ToTiffForm(forms.Form):
         wrong = [f.name for f in files if not f.name.lower().endswith(".nd2")]
         if wrong:
             raise forms.ValidationError(f"Only .nd2 files can be converted: {', '.join(wrong)}")
-        limit = settings.ELN_MAX_UPLOAD_MB * 1024 * 1024
-        too_big = [f.name for f in files if f.size > limit]
+        too_big = uploads.too_big(files)
         if too_big:
-            raise forms.ValidationError(f"Larger than {settings.ELN_MAX_UPLOAD_MB} MB: {', '.join(too_big)}")
+            raise forms.ValidationError(f"Larger than {uploads.limit_label()}: {', '.join(too_big)}")
         return files
 
     def clean(self):

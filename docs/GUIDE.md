@@ -364,8 +364,8 @@ random prefix so two files called `image.png` never overwrite each other.
   login, then streams the file with `FileResponse`.
 - Only PNG, JPEG, GIF and WebP are displayed inside the page. Everything else,
   including SVG and HTML (which can contain JavaScript), is downloaded.
-- Size limit per file: `ELN_MAX_UPLOAD_MB` (default 100 MB, change with an
-  environment variable). **[Guess]** on the default.
+- Size limit per file: `ELN_MAX_UPLOAD_MB` (default 10 GB since Step 31,
+  `0` = no limit, change with an environment variable).
 - No restriction on file types **[Guess]**: labs use many formats (.nd2, .czi,
   .fcs...). An allow-list can be added if needed.
 
@@ -1143,7 +1143,7 @@ checksums, so the provenance can later go into an RO-Crate.
 **Limits (honest):**
 - The conversion runs inside the web request. Fine for files of a few
   hundred MB; multi-GB files will need a background worker (e.g. Celery or
-  Django-Q) and a higher `ELN_MAX_UPLOAD_MB`.
+  Django-Q). The upload limit itself was raised in Step 31.
 - The whole image is loaded in memory (RAM about the file size).
 - Denoise.ai is proprietary NIS-Elements software: it is recorded as a prior
   step, not run by the ELN.
@@ -1155,3 +1155,44 @@ calibration, positions, errors; workflow: provenance, entry, all-or-nothing,
 validation, permissions).
 
 **Install:** `pip install -r requirements.txt` then `python manage.py migrate`.
+
+**Checking a conversion (added later):** `python manage.py check_conversion <run>`
+(or `--all`) reads the .nd2 inputs again and compares every TIFF of the run
+pixel by pixel: pixel values, pixel type (bit depth), dimensions, pixel size
+and the SHA-256 recorded at conversion. Use it with a REAL .nd2 from the
+confocal; a self-made .nd2 would only test our code against itself, because
+the format is Nikon's and there is no official writer. You can also check by
+hand: open the .nd2 in Fiji (Bio-Formats) and the TIFF next to it, then
+compare Image > Properties and Analyze > Measure (min, max, mean).
+
+## Step 31. Large files (above 100 MB) and an upload progress bar
+
+**Why:** confocal .nd2 files are often larger than the first 100 MB limit,
+so they could not be uploaded or converted.
+
+**What changed:**
+- `ELN_MAX_UPLOAD_MB` now defaults to **10240 (10 GB)**; `0` means no limit.
+  All checks use one helper, `experiments/uploads.py` (`limit_bytes`,
+  `limit_label`, `too_big`), so the Files tab, images in entries and the
+  .nd2 converter always agree.
+- Large files never sit in RAM during upload: above 5 MB Django streams them
+  to a temporary file (`FILE_UPLOAD_MAX_MEMORY_SIZE`), and the SHA-256 is
+  computed chunk by chunk. Disk space needed: about twice the file size
+  during the upload (temporary file + final file).
+- **Progress bar** (`static/js/upload-progress.js`) on the Files upload and
+  the .nd2 form: shows MB sent, percentage and speed. A normal form submit
+  cannot report progress, so the script sends the form with XMLHttpRequest
+  and the header `X-Upload-Progress: 1`. `UploadProgressMiddleware` turns
+  the redirect into `{"redirect": url}`, so the success message is not lost.
+  Without JavaScript the form still works normally.
+
+**Tested:** a 1.2 GB file through the browser (both forms): progress shown,
+checksum identical to `sha256sum`, conversion run finished.
+
+**On a server (important):** every layer in front of Django has its own limit.
+- Nginx: `client_max_body_size 10G;` (default is only 1 MB!) and
+  `proxy_request_buffering off;` plus longer `proxy_read_timeout` / `client_body_timeout`.
+- Gunicorn: `--timeout 600` (or more), because the .nd2 conversion runs inside
+  the request; its default of 30 s would stop large conversions.
+- RAM: the converter loads the whole image (about the file size). For files
+  of several GB, plan a background worker (next step) and enough memory.

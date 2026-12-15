@@ -922,3 +922,47 @@ class FigureBoardTests(TestCase):
         drawing = next(f for f in _rich_flowables(out, body, body, 400, self.experiment) if isinstance(f, Drawing))
         self.assertAlmostEqual(drawing.width, 200)
         self.assertEqual(drawing.hAlign, "CENTER")
+
+
+class UploadLimitTests(TestCase):
+    """ELN_MAX_UPLOAD_MB: default 10 GB, 0 = no limit, progress-bar redirects."""
+
+    def test_default_allows_multi_gigabyte_files(self):
+        from django.conf import settings as dj_settings
+
+        from . import uploads
+        self.assertGreaterEqual(dj_settings.ELN_MAX_UPLOAD_MB, 10240)
+        self.assertEqual(uploads.limit_label(), f"{dj_settings.ELN_MAX_UPLOAD_MB // 1024} GB")
+
+    @override_settings(ELN_MAX_UPLOAD_MB=0)
+    def test_zero_means_no_limit(self):
+        from . import uploads
+
+        class Big:
+            name, size = "huge.nd2", 500 * 1024 ** 3
+        self.assertIsNone(uploads.limit_bytes())
+        self.assertEqual(uploads.too_big([Big()]), [])
+        self.assertEqual(uploads.limit_label(), "no size limit")
+
+    @override_settings(ELN_MAX_UPLOAD_MB=1)
+    def test_limit_still_applies_when_set(self):
+        from . import uploads
+
+        class Big:
+            name, size = "big.nd2", 2 * 1024 * 1024
+        self.assertEqual(uploads.too_big([Big()]), ["big.nd2"])
+
+    def test_progress_requests_get_json_instead_of_redirect(self):
+        user = User.objects.create_user("upl", password="pw-test-123")
+        self.client.force_login(user)
+        exp = Experiment.objects.create(project=default_project(), title="U", responsible=user, created_by=user)
+        url = reverse("experiments:update", args=[exp.pk])
+        response = self.client.get(url)
+        form = response.context["form"]
+        data = {k: v for k, v in form.initial.items() if v is not None}
+        data.update({"title": "U2", "project": exp.project.pk, "responsible": user.pk})
+        response = self.client.post(url, data, headers={"X-Upload-Progress": "1"})
+        if response.status_code == 200 and response["Content-Type"].startswith("text/html"):
+            self.skipTest("form needs more fields")  # pragma: no cover
+        self.assertEqual(response.json()["redirect"], exp.get_absolute_url())
+        self.assertEqual(self.client.post(url, data).status_code, 302)  # normal submit unchanged

@@ -457,5 +457,8 @@ body { background: var(--eln-bg); color: #1d2430; font-size: .95rem; }
 a.workflow-card:hover { border-color: var(--bs-primary); box-shadow: 0 2px 8px rgba(13, 110, 253, .12); color: inherit; }
 .workflow-card.disabled { opacity: .55; border-style: dashed; }
 .workflow-card.disabled > i { color: var(--eln-muted); }
-.run-log { background: #0f1b2b; color: #d7e3f0; font-size: .8rem; padding: .9rem 1rem; border-radius: 0 0 .6rem .6rem;
-  white-space: pre-wrap; max-height: 22rem; overflow: auto; }
+
+/* ---------- Upload progress (big files) ---------- */
+.upload-progress { margin: .75rem 0; width: 100%; }
+.upload-progress .progress { height: .9rem; }
+.modal-footer .upload-progress { margin: 0 0 .5rem; }

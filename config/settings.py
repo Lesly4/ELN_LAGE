@@ -58,6 +58,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "experiments.uploads.UploadProgressMiddleware",  # progress bar for big uploads
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -194,7 +195,10 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # experiments.views.AttachmentDownloadView).
 MEDIA_ROOT = Path(os.environ.get("DJANGO_MEDIA_ROOT", BASE_DIR / "media"))
 MEDIA_URL = "media/"
-ELN_MAX_UPLOAD_MB = int(os.environ.get("ELN_MAX_UPLOAD_MB", "100"))
+# Max size of ONE uploaded file, in MB. Default 10 GB (confocal .nd2 files are
+# often several GB). 0 = no limit. On a server the web server in front of
+# Django needs the same limit (Nginx: client_max_body_size), see the guide.
+ELN_MAX_UPLOAD_MB = int(os.environ.get("ELN_MAX_UPLOAD_MB", "10240"))
 # Above this size Django streams uploads to a temporary file instead of RAM.
 FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024

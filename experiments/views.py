@@ -22,6 +22,7 @@ from django.views.generic import CreateView, DetailView, FormView, ListView, Upd
 from projects.permissions import ExperimentAccessMixin, Role, projects_for, visible
 
 from .export import experiment_to_dict, experiment_to_pdf
+from . import uploads
 from .forms import AttachmentEditForm, AttachmentUploadForm, DeleteForm, EntryEditForm, EntryForm, ExperimentForm, SampleForm
 from .models import Attachment, AttachmentRevision, Entry, EntryRevision, Experiment, Sample
 from .richtext import to_text
@@ -407,8 +408,8 @@ class EntryImageUploadView(LoginRequiredMixin, ExperimentAccessMixin, View):
         uploaded = request.FILES.get("image")
         if uploaded is None:
             return JsonResponse({"error": "No image received."}, status=400)
-        if uploaded.size > settings.ELN_MAX_UPLOAD_MB * 1024 * 1024:
-            return JsonResponse({"error": f"The image is larger than {settings.ELN_MAX_UPLOAD_MB} MB."}, status=400)
+        if uploads.too_big([uploaded]):
+            return JsonResponse({"error": f"The image is larger than {uploads.limit_label()}."}, status=400)
         attachment = Attachment(
             experiment=experiment, category=Attachment.Category.IMAGE,
             description="Image inserted in a notebook entry", uploaded_by=request.user,

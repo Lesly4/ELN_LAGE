@@ -7,7 +7,7 @@
 <div class="col-xl-8">
 <div class="eln-card">
   <div class="eln-card-header"><span><i class="bi bi-arrow-repeat me-1"></i>Convert .nd2 to TIFF · <span class="eln-id">{{ experiment.identifier }}</span> {{ experiment.title }}</span></div>
-  <form method="post" enctype="multipart/form-data" class="p-3" id="nd2-form">
+  <form method="post" enctype="multipart/form-data" class="p-3" id="nd2-form" data-upload-progress="Upload complete. Converting to TIFF, this can take a few minutes for large files...">
     {% csrf_token %}
     {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
 
@@ -37,7 +37,7 @@
     <div class="d-flex gap-2 align-items-center">
       <button class="btn btn-primary" type="submit" id="nd2-submit"><i class="bi bi-play-fill"></i> Convert</button>
       <a class="btn btn-outline-secondary" href="{{ experiment.get_absolute_url }}#analysis">Cancel</a>
-      <span class="small text-muted d-none" id="nd2-wait"><span class="spinner-border spinner-border-sm me-1"></span>Uploading and converting, this can take a minute for large files...</span>
+      <span class="small text-muted d-none" id="nd2-wait"><span class="spinner-border spinner-border-sm me-1"></span>Converting, this can take a few minutes for large files...</span>
     </div>
   </form>
 </div>
@@ -58,7 +58,9 @@
 </div>
 </div>
 <script>
+// Shown when no new file is uploaded: then there is no progress bar, only the conversion.
 document.getElementById("nd2-form").addEventListener("submit", () => {
+  if (document.getElementById("id_new_files").files.length) return;  // upload-progress.js shows the bar
   document.getElementById("nd2-submit").disabled = true;
   document.getElementById("nd2-wait").classList.remove("d-none");
 });
