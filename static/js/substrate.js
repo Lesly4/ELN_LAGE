@@ -17,7 +17,8 @@
     const status = $(".sub-status");
     const csrf = root.querySelector("input[name=csrfmiddlewaretoken]").value;
     const canEdit = root.dataset.canEdit === "1";
-    let info = null, current = null, channel = 0, x = 0, y = 0, mark = null, timer = null;
+    let info = null, current = null, channel = 0, x = 0, y = 0, mark = null, timer = null, means = null;
+    const chart = $(".sub-chart");
 
     function pickChannel(names) {
       // The substrate is judged on the membrane stain: WGA / TRITC if present, else the last channel.
@@ -40,6 +41,8 @@
       mark = row ? parseInt(row.children[1].textContent, 10) : null;
       zRange.value = mark ? mark - 1 : info.z - 1;  // start near the glass (end of the stack)
       buildChannels();
+      layout();
+      loadChart();
       status.textContent = mark ? `Marked: substrate starts at slice ${mark} of ${info.z}.` : "Not marked yet.";
       draw(true);
     }
@@ -50,7 +53,7 @@
       info.channels.forEach((name, i) => {
         const b = document.createElement("button");
         b.type = "button"; b.className = "btn btn-sm tv-ch" + (i === channel ? " active" : ""); b.textContent = name;
-        b.addEventListener("click", () => { channel = i; buildChannels(); draw(true); });
+        b.addEventListener("click", () => { channel = i; buildChannels(); draw(true); loadChart(); });
         box.appendChild(b);
       });
       $(".tv-row:has(.sub-channels)")?.style.setProperty("display", info.c > 1 ? "" : "none");
@@ -65,6 +68,7 @@
       const z = +zRange.value;
       $(".sub-z-value").textContent = `${z + 1}/${info.z}`;
       $(".sub-z-label").textContent = `${z + 1}/${info.z}`;
+      $(".sub-x-label").textContent = x; $(".sub-y-label").textContent = y;
       const markZ = $(".sub-mark-z");
       if (markZ) markZ.textContent = `${z + 1}/${info.z}`;
       clearTimeout(timer);
@@ -93,23 +97,158 @@
         removedXZ.style.top = `${((mark - 1) / info.z) * 100}%`;
         removedYZ.style.left = `${((mark - 1) / info.z) * 100}%`;
       }
+      drawChart();
+      annotate();
     }
+
+    // ---------- axis annotations drawn ON the images (no extra space) ----------
+    // Colours: X red, Y green, Z blue. Cut lines take the colour of the pane they make.
+    const AXIS = { X: "#ff5d5d", Y: "#46d369", Z: "#5b8cff" };
+    function niceStep(span, n) {
+      const raw = span / n, p = 10 ** Math.floor(Math.log10(raw));
+      return [1, 2, 5, 10].map((m) => m * p).find((m) => m >= raw) || raw;
+    }
+    function overlay(canvas) {
+      let o = canvas.querySelector("svg.sub-ov");
+      if (!o) { o = document.createElementNS(SVG, "svg"); o.setAttribute("class", "sub-ov"); canvas.appendChild(o); }
+      const img = canvas.querySelector("img");
+      const w = img.clientWidth, h = img.clientHeight;
+      o.setAttribute("viewBox", `0 0 ${w} ${h}`); o.replaceChildren();
+      const add = (tag, attrs, text) => {
+        const el = document.createElementNS(SVG, tag);
+        Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v));
+        if (text !== undefined) el.textContent = text;
+        o.appendChild(el); return el;
+      };
+      return { add, w, h };
+    }
+    // Small arrow pair in a free corner ("tr" top-right, "br" bottom-right):
+    // first axis points to the right, second points downwards (image origin = top-left).
+    function arrows(g, right, down, corner) {
+      const L = 24, box = L + 24;
+      const bx = g.w - box - 4, by = corner === "br" ? g.h - box - 4 : 4;
+      const x0 = bx + 6, y0 = by + 8;
+      g.add("rect", { x: bx, y: by, width: box, height: box, rx: 4, class: "sub-ov-bg" });
+      g.add("line", { x1: x0, y1: y0, x2: x0 + L, y2: y0, stroke: AXIS[right], class: "sub-ov-arrow" });
+      g.add("polygon", { points: `${x0 + L + 5},${y0} ${x0 + L - 1},${y0 - 3.5} ${x0 + L - 1},${y0 + 3.5}`, fill: AXIS[right] });
+      g.add("text", { x: x0 + L + 2, y: y0 + 14, "text-anchor": "middle", fill: AXIS[right], class: "sub-ov-axis" }, right);
+      g.add("line", { x1: x0, y1: y0, x2: x0, y2: y0 + L, stroke: AXIS[down], class: "sub-ov-arrow" });
+      g.add("polygon", { points: `${x0},${y0 + L + 5} ${x0 - 3.5},${y0 + L - 1} ${x0 + 3.5},${y0 + L - 1}`, fill: AXIS[down] });
+      g.add("text", { x: x0 + 9, y: y0 + L + 4, fill: AXIS[down], class: "sub-ov-axis" }, down);
+    }
+    // Ruler along one inner edge. edge: "top" | "bottom" (horizontal) or "left" (vertical).
+    // ticks: [{at: 0..1, label}].
+    function ruler(g, edge, ticks, color) {
+      const horizontal = edge !== "left";
+      const y = edge === "top" ? 0 : g.h;
+      ticks.forEach(({ at, label }) => {
+        if (horizontal) {
+          const x = Math.min(Math.max(at * g.w, 1), g.w - 1), dir = edge === "top" ? 1 : -1;
+          g.add("line", { x1: x, y1: y, x2: x, y2: y + dir * 7, stroke: color, class: "sub-ov-tick" });
+          g.add("text", { x, y: y + dir * (edge === "top" ? 17 : 10), "text-anchor": at < 0.05 ? "start" : at > 0.95 ? "end" : "middle", fill: color, class: "sub-ov-label" }, label);
+        } else {
+          const yy = Math.min(Math.max(at * g.h, 1), g.h - 1);
+          g.add("line", { x1: 0, y1: yy, x2: 7, y2: yy, stroke: color, class: "sub-ov-tick" });
+          g.add("text", { x: 10, y: yy + (at < 0.05 ? 9 : at > 0.95 ? -2 : 4), fill: color, class: "sub-ov-label" }, label);
+        }
+      });
+    }
+    function umTicks(pixels) {  // µm along X or Y (pixels when the size is unknown)
+      const unit = info.pixel_size_um ? "µm" : "px", per = info.pixel_size_um || 1, span = pixels * per;
+      const step = niceStep(span, 3), out = [];
+      for (let v = 0; v <= span + 1e-9; v += step) out.push({ at: v / span, label: String(+v.toFixed(2)) });
+      out[out.length - 1].label += " " + unit;
+      return out;
+    }
+    function sliceTicks() {  // slice numbers along Z: first, middle, last
+      const n = info.z, at = (k) => (k - 0.5) / n;
+      const list = [{ at: at(1), label: "1" }];
+      if (n > 4) list.push({ at: at(Math.ceil(n / 2)), label: String(Math.ceil(n / 2)) });
+      list.push({ at: at(n), label: `${n} (glass)` });
+      return list;
+    }
+    function annotate() {
+      if (!info || !top.clientWidth) return;
+      const gXY = overlay($(".sub-top"));
+      arrows(gXY, "X", "Y", "tr");
+      ruler(gXY, "bottom", umTicks(info.width), AXIS.X);
+      ruler(gXY, "left", umTicks(info.height), AXIS.Y);
+      const gYZ = overlay($(".sub-yz"));
+      arrows(gYZ, "Z", "Y", "tr");
+      ruler(gYZ, "bottom", sliceTicks(), AXIS.Z);
+      ruler(gYZ, "left", umTicks(info.height), AXIS.Y);
+      const gXZ = overlay($(".sub-xz"));
+      ruler(gXZ, "top", umTicks(info.width).slice(1), AXIS.X);  // no "0": slice "1" sits in that corner
+      ruler(gXZ, "left", sliceTicks(), AXIS.Z);
+      arrows(gXZ, "X", "Z", "br");
+    }
+
+    // ---------- 4th pane: mean intensity of each slice ----------
+    async function loadChart() {
+      means = null; drawChart();
+      $(".sub-chart-channel").textContent = info.channels[channel] || "";
+      const r = await fetch(`${current.dataset.zprofile}?c=${channel}`, { credentials: "same-origin" });
+      if (r.ok) { means = (await r.json()).mean; drawChart(); }
+    }
+    const SVG = "http://www.w3.org/2000/svg";
+    const W = 400, H = 260, L = 46, R = 10, T = 12, B = 30;  // drawing area inside the viewBox
+    function svg(tag, attrs, text) {
+      const el = document.createElementNS(SVG, tag);
+      Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v));
+      if (text !== undefined) el.textContent = text;
+      chart.appendChild(el);
+      return el;
+    }
+    const sx = (z) => L + (info.z > 1 ? (z / (info.z - 1)) * (W - L - R) : 0);
+    function drawChart() {
+      chart.replaceChildren();
+      if (!info) return;
+      if (!means) { svg("text", { x: W / 2, y: H / 2, class: "sub-chart-note", "text-anchor": "middle" }, "Computing…"); return; }
+      const lo = Math.min(...means), hi = Math.max(...means), span = hi - lo || 1;
+      const sy = (v) => H - B - ((v - lo) / span) * (H - T - B);
+      if (mark) svg("rect", { x: sx(mark - 1) - (W - L - R) / (2 * (info.z - 1)), y: T, width: W - R - sx(mark - 1) + (W - L - R) / (2 * (info.z - 1)), height: H - T - B, class: "sub-chart-removed" });
+      svg("line", { x1: L, y1: H - B, x2: W - R, y2: H - B, class: "sub-chart-axis" });
+      svg("line", { x1: L, y1: T, x2: L, y2: H - B, class: "sub-chart-axis" });
+      [1, Math.ceil(info.z / 2), info.z].forEach((n) => svg("text", { x: sx(n - 1), y: H - B + 16, "text-anchor": "middle", class: "sub-chart-label" }, n));
+      svg("text", { x: (L + W - R) / 2, y: H - 2, "text-anchor": "middle", class: "sub-chart-label" }, "slice");
+      [lo, hi].forEach((v) => svg("text", { x: L - 5, y: sy(v) + 4, "text-anchor": "end", class: "sub-chart-label" }, Math.round(v)));
+      svg("polyline", { points: means.map((v, z) => `${sx(z)},${sy(v)}`).join(" "), class: "sub-chart-line" });
+      means.forEach((v, z) => svg("circle", { cx: sx(z), cy: sy(v), r: 2.5, class: "sub-chart-dot" }));
+      const z = +zRange.value;
+      svg("line", { x1: sx(z), y1: T, x2: sx(z), y2: H - B, class: "sub-chart-z" });
+    }
+    chart.addEventListener("click", (e) => {
+      if (!info) return;
+      const r = chart.getBoundingClientRect();
+      const vx = ((e.clientX - r.left) / r.width) * W;
+      zRange.value = Math.min(Math.max(Math.round(((vx - L) / (W - L - R)) * (info.z - 1)), 0), info.z - 1);
+      draw(false);
+    });
+
+    // The pane clicked last is highlighted, as in imaging software.
+    root.querySelectorAll(".sub-pane").forEach((pane) => pane.addEventListener("pointerdown", () => {
+      root.querySelectorAll(".sub-pane").forEach((p) => p.classList.toggle("active", p === pane));
+    }));
 
     // Sizes: YZ as tall as the top view and XZ as wide, so they line up. The
     // depth is drawn in true proportion, but at least MIN_PX per slice: a real
     // stack is thin (e.g. 14 µm deep for 200 µm wide) and slices must stay clickable.
     const MIN_PX = 10;
+    const body = (img) => img.closest(".sub-pane-body");
     function layout() {
-      if (!info || !top.clientHeight) return;
-      const w = top.clientWidth, h = top.clientHeight;
-      const ratio = (info.z_step_um && info.pixel_size_um) ? (info.z * info.z_step_um) / (info.width * info.pixel_size_um) : info.z / info.width;
-      const depthX = Math.max(Math.round(w * ratio), info.z * MIN_PX);
-      const depthY = Math.max(Math.round(h * ratio * info.width / info.height), info.z * MIN_PX);
-      xz.style.width = w + "px"; xz.style.height = depthX + "px";
-      yz.style.height = h + "px"; yz.style.width = depthY + "px";
+      if (!info) return;
+      const box = body(top), bw = box.clientWidth - 16, bh = box.clientHeight - 16;
+      if (bw <= 0 || bh <= 0) return;
+      // Top view: as large as its pane allows. Side views: same scale along X (XZ) or Y (YZ).
+      const k = Math.min(bw / info.width, bh / info.height);
+      const w = Math.round(info.width * k), h = Math.round(info.height * k);
+      top.style.width = w + "px"; top.style.height = h + "px";
+      const depthUm = info.z_step_um ? info.z * info.z_step_um : null;
+      const depth = (side) => Math.max(depthUm && info.pixel_size_um ? Math.round((depthUm / info.pixel_size_um) * k) : side, info.z * MIN_PX);
+      xz.style.width = w + "px"; xz.style.height = Math.min(depth(info.z), body(xz).clientHeight - 16) + "px";
+      yz.style.height = h + "px"; yz.style.width = Math.min(depth(info.z), body(yz).clientWidth - 16) + "px";
     }
-    top.addEventListener("load", layout);
-    new ResizeObserver(layout).observe(top);
+    new ResizeObserver(() => { layout(); annotate(); }).observe(root.querySelector(".sub-quad"));
 
     function fraction(e, el) {
       const r = el.getBoundingClientRect();

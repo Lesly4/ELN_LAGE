@@ -1510,3 +1510,47 @@ left. The view opens near the end of the stack, on the WGA/TRITC channel.
 
 **Next step (not done yet):** use the kept slices (1 to start-1) for the
 max projection on which TNTs are counted.
+
+## Step 43. The substrate tool as four separate panes
+
+**Why:** Lesly found the first layout "packed together" and showed a
+treatment-planning screen as the model: separate framed views, each with its
+own title bar.
+
+**What changed**
+
+- `_tab.html`: a 2 x 2 grid (`.sub-quad`) of panes (`.sub-pane`), each with
+  a header (name, colour dot, what it shows: slice, cut position, channel)
+  and a footer hint:
+  1. Top view · XY (with the yellow cross);
+  2. Side view · YZ (slice 1 on the left, glass on the right);
+  3. Side view · XZ (slice 1 at the top, glass at the bottom);
+  4. **Mean intensity per slice** (new): a small chart of the average
+     signal of each slice for the chosen channel. The glass often shows as
+     a change near the end of the stack; click the curve to go to a slice.
+     The yellow line is the current slice, the orange zone the removed slices.
+- The pane clicked last gets a green frame, as in imaging software.
+- `substrate.js` `layout()`: the top view fills its pane; the side views use
+  the same scale along X (XZ) or Y (YZ), with at least 10 px per slice.
+- New URL `/<pk>/files/<id>/tiff/zprofile/?c=` → `tiffview.z_intensity()`
+  (JSON list of means; memmap fast path).
+- Below 1200 px wide, the panes stack in one column.
+
+**Caution:** the mean over the whole plane is only a hint. Mark the slice
+from what you see in the side views, as in NIS-Elements.
+
+## Step 44. Axis annotations in the substrate panes
+
+**Goal.** Make it obvious which direction is X, Y and Z in each pane, without taking extra space.
+
+**What was added** (only `static/js/substrate.js`, `static/css/eln.css` and the pane footer in `analysis/templates/analysis/_tab.html`):
+
+- An SVG overlay (`svg.sub-ov`) is placed on top of each image. It uses the image's own size as its `viewBox`, so 1 SVG unit = 1 screen pixel and text keeps the same size whatever the zoom of the pane.
+- **Corner arrows**: a small arrow pair in a free corner (top-right, or bottom-right in XZ). The first arrow points right, the second points down, because an image's origin is its top-left corner.
+- **Rulers**: a few tick marks on the inner edges. X and Y are labelled in µm (pixels if the file has no pixel size), with a "nice" step of 1, 2 or 5 × 10ⁿ. Z is labelled with slice numbers: 1, the middle slice and the last one ("N (glass)").
+- **Fixed colours**: X red, Y green, Z blue. The cut lines in the top view take the colour of the pane they produce (vertical line → YZ, amber; horizontal line → XZ, orange-red). The current-slice line in the side views and in the chart is cyan, like the XY pane dot. A small key in the XY pane footer repeats this.
+- `annotate()` runs after every redraw (`lines()`) and when a pane changes size (`ResizeObserver`), so the labels follow the image.
+
+**Try it yourself.** Open Analysis → Mark substrate, choose a stack, and resize the browser window. The rulers and arrows should stay on the image edges.
+
+**Limits.** The overlay is display only: it is not burned into any saved figure. Labels can crowd on very small panes (for example on a phone).

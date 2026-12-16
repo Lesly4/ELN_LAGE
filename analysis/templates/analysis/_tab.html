@@ -253,18 +253,36 @@ viewer_files (each with .made_by run or None), other_images [(experiment, files)
         {% for f in stack_files %}
         <button type="button" class="sub-file{% if f.substrate_mark %} done{% endif %}" data-id="{{ f.pk }}"
                 data-info="{% url 'analysis:tiff_info' experiment.pk f.pk %}"
-                data-side="{% url 'analysis:tiff_side' experiment.pk f.pk %}">
+                data-side="{% url 'analysis:tiff_side' experiment.pk f.pk %}"
+                data-zprofile="{% url 'analysis:tiff_zprofile' experiment.pk f.pk %}">
           <span class="sub-file-name">{{ f.original_name }}</span>
           <span class="sub-file-mark">{% if f.substrate_mark %}{{ f.substrate_mark.ratio }}{% else %}to do{% endif %}</span>
         </button>
         {% endfor %}
       </div>
       <div class="sub-main">
-        <div class="sub-views">
-          <div class="sub-top"><img class="sub-top-img" alt="Top view (XY)" draggable="false"><div class="sub-cross-h"></div><div class="sub-cross-v"></div><span class="sub-tag">XY · slice <b class="sub-z-label"></b></span></div>
-          <div class="sub-yz"><img class="sub-yz-img" alt="Side view YZ" draggable="false"><div class="sub-zline"></div><div class="sub-removed"></div><span class="sub-tag">YZ</span></div>
-          <div class="sub-xz"><img class="sub-xz-img" alt="Side view XZ" draggable="false"><div class="sub-zline"></div><div class="sub-removed"></div><span class="sub-tag">XZ</span></div>
-          <div class="sub-help small">Click the top view to choose where the side views cut. Click a side view to go to that slice. Slice 1 is at the top (XZ) and on the left (YZ).</div>
+        {# Four separate panes, like a planning or imaging workstation: XY | YZ / XZ | intensity per slice #}
+        <div class="sub-quad">
+          <section class="sub-pane sub-pane-xy active" data-pane="xy">
+            <header class="sub-pane-head"><span class="sub-pane-dot"></span>Top view · XY<span class="sub-pane-info">slice <b class="sub-z-label"></b></span></header>
+            <div class="sub-pane-body"><div class="sub-canvas sub-top"><img class="sub-top-img" alt="Top view (XY)" draggable="false"><div class="sub-cross-h"></div><div class="sub-cross-v"></div></div></div>
+            <footer class="sub-pane-foot"><span><i class="sub-key" style="--k:#f0b429"></i>line → YZ view · <i class="sub-key" style="--k:#e8603c"></i>line → XZ view</span><span>X <i class="sub-key" style="--k:#ff5d5d"></i> Y <i class="sub-key" style="--k:#46d369"></i> Z <i class="sub-key" style="--k:#5b8cff"></i></span></footer>
+          </section>
+          <section class="sub-pane sub-pane-yz" data-pane="yz">
+            <header class="sub-pane-head"><span class="sub-pane-dot"></span>Side view · YZ<span class="sub-pane-info">cut at x = <b class="sub-x-label"></b></span></header>
+            <div class="sub-pane-body"><div class="sub-canvas sub-yz"><img class="sub-yz-img" alt="Side view YZ" draggable="false"><div class="sub-zline"></div><div class="sub-removed" hidden></div></div></div>
+            <footer class="sub-pane-foot"><span>slice 1</span><span>glass →</span></footer>
+          </section>
+          <section class="sub-pane sub-pane-xz" data-pane="xz">
+            <header class="sub-pane-head"><span class="sub-pane-dot"></span>Side view · XZ<span class="sub-pane-info">cut at y = <b class="sub-y-label"></b></span></header>
+            <div class="sub-pane-body"><div class="sub-canvas sub-xz"><img class="sub-xz-img" alt="Side view XZ" draggable="false"><div class="sub-zline"></div><div class="sub-removed" hidden></div></div></div>
+            <footer class="sub-pane-foot"><span>slice 1 at the top · glass at the bottom</span></footer>
+          </section>
+          <section class="sub-pane sub-pane-chart" data-pane="chart">
+            <header class="sub-pane-head"><span class="sub-pane-dot"></span>Mean intensity per slice<span class="sub-pane-info sub-chart-channel"></span></header>
+            <div class="sub-pane-body"><svg class="sub-chart" viewBox="0 0 400 260" preserveAspectRatio="none" role="img" aria-label="Mean intensity of each slice"></svg></div>
+            <footer class="sub-pane-foot"><span>Click the curve to go to a slice. The glass often shows as a rise near the end.</span></footer>
+          </section>
         </div>
         <div class="sub-controls">
           <div class="tv-row"><label>Slice</label><input type="range" class="form-range sub-z" min="0" value="0"><span class="sub-z-value"></span>
