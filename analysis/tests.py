@@ -23,7 +23,7 @@ from projects.models import ProjectMembership
 from projects.testing import default_project
 
 from . import converters
-from .models import AnalysisRun
+from .models import AnalysisRun, SubstrateMark
 
 User = get_user_model()
 
@@ -521,3 +521,54 @@ class SnapshotTests(TiffTestBase):
         ProjectMembership.objects.create(project=self.experiment.project, user=reader, role="viewer")
         self.client.force_login(reader)
         self.assertEqual(self.post(source).status_code, 403)
+
+
+class SubstrateTests(TiffTestBase):
+    """Step 2 of the TNT workflow: side views and the substrate slice per z-stack."""
+
+    def test_side_views(self):
+        import io
+        from PIL import Image as PILImage
+        stack = self.attach(self.paths[0].path)  # 4 slices, 30 x 40 px, 0.21 µm/px, z-step 0.5 µm
+        url = reverse("analysis:tiff_side", args=[self.experiment.pk, stack.pk])
+        xz = self.client.get(url, {"axis": "xz", "pos": 5, "c": 1})
+        self.assertEqual(xz.status_code, 200)
+        image = PILImage.open(io.BytesIO(xz.content))
+        self.assertEqual(image.size[0], 40)  # X across
+        self.assertAlmostEqual(float(xz["X-Z-Scale"]), 0.5 / 0.21, places=2)
+        self.assertEqual(image.size[1], round(4 * 0.5 / 0.21))  # Z down, in true proportion
+        yz = PILImage.open(io.BytesIO(self.client.get(url, {"axis": "yz", "pos": 5}).content))
+        self.assertEqual(yz.size[1], 30)  # Y down, Z across
+        from . import tiffview
+        profile, _ = tiffview._z_profile(stack.file.path, "xz", 5, c=1)
+        self.assertTrue(np.array_equal(profile, self.image.array[:, 1, 5, :]))  # real pixel values
+
+    def test_mark_save_change_delete_and_notebook(self):
+        stack = self.attach(self.paths[0].path)
+        save = reverse("analysis:substrate_save", args=[self.experiment.pk])
+        data = self.client.post(save, {"file": stack.pk, "start": 3, "c": 1, "notes": "ctrl 7h"}).json()
+        self.assertEqual((data["ratio"], data["removed"], data["kept"], data["channel"]), ("3/4", "3–4", "1–2", "WGA 488"))
+        data = self.client.post(save, {"file": stack.pk, "start": 4, "c": 1}).json()  # changed: still one mark
+        self.assertFalse(data["created"])
+        self.assertEqual(SubstrateMark.objects.get().ratio, "4/4")
+        self.assertEqual(self.client.post(save, {"file": stack.pk, "start": 9}).status_code, 400)  # beyond the stack
+        page = self.client.get(self.experiment.get_absolute_url())
+        self.assertContains(page, 'data-open-tool="substrate"')
+        self.assertContains(page, "1 of 1 stack marked")
+        response = self.client.post(reverse("analysis:substrate_notebook", args=[self.experiment.pk]))
+        entry = Entry.objects.get()
+        self.assertRedirects(response, f"{self.experiment.get_absolute_url()}#entry-{entry.pk}", fetch_redirect_response=False)
+        self.assertIn("<td>4/4</td>", entry.content)
+        self.assertIn("<table", entry.content)
+        mark = SubstrateMark.objects.get()
+        self.client.post(reverse("analysis:substrate_delete", args=[self.experiment.pk, mark.pk]))
+        self.assertFalse(SubstrateMark.objects.exists())
+
+    def test_viewer_role_cannot_mark(self):
+        from projects.models import ProjectMembership
+        stack = self.attach(self.paths[0].path)
+        reader = User.objects.create_user("reader", password="pw-test-123")
+        ProjectMembership.objects.create(project=self.experiment.project, user=reader, role="viewer")
+        self.client.force_login(reader)
+        response = self.client.post(reverse("analysis:substrate_save", args=[self.experiment.pk]), {"file": stack.pk, "start": 2})
+        self.assertEqual(response.status_code, 403)

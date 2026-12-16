@@ -83,3 +83,46 @@ class AnalysisOutput(models.Model):
 
     class Meta:
         ordering = ["pk"]  # creation order: multipage file, then C1, C2...
+
+
+class SubstrateMark(models.Model):
+    """Step 2 of the TNT workflow: where the substrate (glass) starts in a z-stack.
+
+    Tunnelling nanotubes float above the glass, so the slices of the substrate
+    are removed before TNTs are counted. The experimentalist looks at the side
+    view (XZ / YZ) of the membrane channel (WGA) and marks the first slice where
+    the substrate becomes evident. Written in the lab book as start/total,
+    e.g. 26/29: slices 26 to 29 are removed, slices 1 to 25 are kept.
+    One mark per image; changing it keeps the time and person of the change.
+    """
+
+    experiment = models.ForeignKey("experiments.Experiment", on_delete=models.CASCADE, related_name="substrate_marks")
+    file = models.OneToOneField("experiments.Attachment", on_delete=models.CASCADE, related_name="substrate_mark")
+    substrate_start = models.PositiveIntegerField(help_text="First slice of the substrate, counted from 1.")
+    total_slices = models.PositiveIntegerField()
+    channel = models.CharField(max_length=100, blank=True, help_text="Channel looked at (e.g. WGA).")
+    display = models.JSONField(default=dict, blank=True, help_text="Contrast and position used when marking.")
+    notes = models.CharField(max_length=500, blank=True)
+    marked_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    marked_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["file__original_name"]
+
+    def __str__(self):
+        return f"{self.file.original_name}: {self.ratio}"
+
+    @property
+    def ratio(self):
+        """As written in the lab book: 26/29."""
+        return f"{self.substrate_start}/{self.total_slices}"
+
+    @property
+    def kept(self):
+        """Slices kept for the TNT analysis, e.g. "1–25" (empty if none)."""
+        last = self.substrate_start - 1
+        return f"1–{last}" if last >= 2 else ("1" if last == 1 else "")
+
+    @property
+    def removed(self):
+        return f"{self.substrate_start}–{self.total_slices}" if self.substrate_start < self.total_slices else str(self.total_slices)

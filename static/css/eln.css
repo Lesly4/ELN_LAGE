@@ -566,3 +566,39 @@ button.tool-card:hover, button.tool-card:focus-visible { box-shadow: 0 6px 18px 
 
 /* "Add to notebook" from the image viewer */
 .tv-nb-preview { display: block; width: 100%; max-height: 260px; object-fit: contain; background: #05090f; border-radius: .4rem; margin-bottom: .4rem; }
+
+/* "Mark substrate" tool (TNT step 2): top view + YZ on the right + XZ below, like NIS-Elements */
+.tool-icon-substrate { background: #c98a1b; }
+.sub-tool { display: grid; grid-template-columns: 15rem 1fr; gap: .8rem; background: #0b1420; color: #e6edf5; border-radius: .6rem; padding: .7rem; }
+.sub-files { display: flex; flex-direction: column; gap: .3rem; max-height: 46rem; overflow: auto; }
+.sub-files .eln-section-title { color: #9fb3c8; }
+.sub-file { display: flex; justify-content: space-between; gap: .4rem; text-align: left; background: #14243a; border: 1px solid #22344b;
+  color: #e6edf5; border-radius: .4rem; padding: .35rem .5rem; font-size: .78rem; }
+.sub-file.active { border-color: #4da3ff; background: #1b3150; }
+.sub-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sub-file-mark { flex: none; color: #9fb3c8; }
+.sub-file.done .sub-file-mark { color: #f0b429; font-weight: 600; }
+.sub-views { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; align-items: start; }
+.sub-top, .sub-xz, .sub-yz { position: relative; background: #05090f; line-height: 0; }
+.sub-top-img { width: 100%; display: block; cursor: crosshair; }
+.sub-xz-img { display: block; cursor: crosshair; image-rendering: pixelated; }
+.sub-top-img { max-height: 70vh; object-fit: contain; }
+.sub-yz-img { display: block; cursor: crosshair; image-rendering: pixelated; }
+.sub-xz { grid-column: 1; }
+.sub-help { grid-column: 1 / -1; color: #9fb3c8; line-height: 1.3; }
+.sub-cross-h, .sub-cross-v, .sub-zline { position: absolute; pointer-events: none; background: rgba(255, 230, 0, .8); }
+.sub-cross-h { left: 0; right: 0; height: 1px; }
+.sub-cross-v { top: 0; bottom: 0; width: 1px; }
+.sub-xz .sub-zline { left: 0; right: 0; height: 1px; }
+.sub-yz .sub-zline { top: 0; bottom: 0; width: 1px; }
+.sub-removed { position: absolute; pointer-events: none; background: rgba(240, 140, 30, .28); }
+.sub-xz .sub-removed { left: 0; right: 0; bottom: 0; border-top: 2px solid #f08c1e; }
+.sub-yz .sub-removed { top: 0; bottom: 0; right: 0; border-left: 2px solid #f08c1e; }
+.sub-tag { position: absolute; left: 4px; top: 4px; line-height: 1.2; font-size: .7rem; background: rgba(0,0,0,.6); color: #fff; padding: 0 .3rem; border-radius: .2rem; pointer-events: none; }
+.sub-controls { margin-top: .6rem; }
+.sub-controls .tv-row > label { color: #9fb3c8; }
+.sub-z-value { font-size: .8rem; min-width: 3.2rem; font-variant-numeric: tabular-nums; }
+.sub-mark-row { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin-top: .4rem; }
+.sub-mark-row .sub-notes { flex: 1 1 14rem; }
+.sub-status { color: #f0b429; min-height: 1.2rem; margin-top: .3rem; }
+@media (max-width: 991px) { .sub-tool { grid-template-columns: 1fr; } .sub-files { max-height: 12rem; } }

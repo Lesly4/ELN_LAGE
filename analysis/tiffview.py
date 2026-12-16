@@ -291,3 +291,53 @@ def snapshot(path, z=0, t=0, channel="all", project=False, low_pct=None, high_pc
         um_per_pixel = info["pixel_size_um"] * info["width"] / pil.size[0]
         pil, bar_um = burn_scale_bar(pil, um_per_pixel)
     return pil, info, limits, bar_um
+
+
+# ---------------------------------------------------------------------------
+# Side views (XZ and YZ), used to find where the substrate starts
+# ---------------------------------------------------------------------------
+
+
+def _z_profile(path, axis, pos, c=0, t=0):
+    """The stack cut along one line: XZ (row `pos`) -> (Z, X); YZ (column `pos`) -> (Z, Y).
+    Pages are read one by one (only one plane in memory at a time)."""
+    info = describe(path)
+    if info["rgb"] or info["z"] < 2:
+        raise ViewError("This image has no z-stack: a side view needs several slices.")
+    limit = info["height"] if axis == "xz" else info["width"]
+    pos = min(max(int(pos), 0), limit - 1)
+    if _is_tiff(path) and set(info["axes"]) <= set("TZCYX") and "Z" in info["axes"]:
+        try:  # fast path: uncompressed TIFF (what the converter writes) mapped from disk
+            data = tifffile.memmap(path, mode="r")
+            if data.ndim == len(info["axes"]):
+                index = tuple({"T": t, "C": c, "Z": slice(None), "Y": pos if axis == "xz" else slice(None),
+                               "X": pos if axis == "yz" else slice(None)}[a] for a in info["axes"])
+                return np.array(data[index]), info
+        except Exception:
+            pass  # compressed or unusual file: read page by page below
+    rows = []
+    for z in range(info["z"]):
+        plane = read_plane(path, z=z, c=c, t=t)
+        rows.append(np.array(plane[pos, :] if axis == "xz" else plane[:, pos]))
+    return np.stack(rows), info
+
+
+def side_view_png(path, axis="xz", pos=0, c=0, t=0, low_pct=0.1, high_pct=99.9, max_side=1600):
+    """PNG of a side view, with z stretched to its real proportion
+    (z-step / pixel size) so the stack is not flattened. Slice 1 is at the top
+    (XZ) or on the left (YZ), as in the stack. Returns (png, z_scale)."""
+    profile, info = _z_profile(path, axis, pos, c, t)
+    norm, _, _ = scale(profile, low_pct, high_pct)
+    image = Image.fromarray((norm * 255).astype(np.uint8))  # (Z, N): one row per slice
+    n = profile.shape[1]
+    shrink = min(1.0, max_side / n)
+    z_scale = 1.0
+    if info.get("z_step_um") and info.get("pixel_size_um"):
+        z_scale = min(max(float(info["z_step_um"]) / info["pixel_size_um"], 1.0), 40.0)
+    width, height = max(1, round(n * shrink)), max(info["z"], round(info["z"] * z_scale * shrink))
+    image = image.resize((width, height), Image.Resampling.NEAREST)  # NEAREST: slices stay sharp bands
+    if axis == "yz":
+        image = image.transpose(Image.Transpose.TRANSPOSE)  # Y down, Z to the right
+    buffer = io.BytesIO()
+    image.save(buffer, "PNG", compress_level=1)
+    return buffer.getvalue(), z_scale

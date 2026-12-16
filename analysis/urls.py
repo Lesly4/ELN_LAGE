@@ -10,5 +10,9 @@ urlpatterns = [
     path("<int:pk>/analysis/view-upload/", views.ViewerUploadView.as_view(), name="view_upload"),
     path("<int:pk>/analysis/<int:child_pk>/", views.RunDetailView.as_view(), name="run_detail"),
     path("<int:pk>/files/<int:file_pk>/tiff/", views.TiffInfoView.as_view(), name="tiff_info"),
+    path("<int:pk>/files/<int:file_pk>/tiff/side/", views.TiffSideView.as_view(), name="tiff_side"),
+    path("<int:pk>/analysis/substrate/", views.SubstrateSaveView.as_view(), name="substrate_save"),
+    path("<int:pk>/analysis/substrate/<int:mark_pk>/delete/", views.SubstrateDeleteView.as_view(), name="substrate_delete"),
+    path("<int:pk>/analysis/substrate/notebook/", views.SubstrateNotebookView.as_view(), name="substrate_notebook"),
     path("<int:pk>/files/<int:file_pk>/tiff/plane/", views.TiffPlaneView.as_view(), name="tiff_plane"),
 ]

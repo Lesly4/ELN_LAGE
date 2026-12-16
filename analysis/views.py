@@ -16,6 +16,7 @@ from django.shortcuts import get_object_or_404, redirect
 from django.core.files.base import ContentFile
 from django.db import transaction
 from django.urls import reverse
+from django.utils import timezone
 from django.views import View
 
 from experiments.models import VIEWABLE_IMAGE_SUFFIXES, Attachment, Entry, Experiment
@@ -24,10 +25,10 @@ from projects.permissions import ExperimentAccessMixin, Role, has_role, visible
 
 from . import tiffview
 from .forms import Nd2ToTiffForm, ViewerUploadForm
-from .models import AnalysisRun
+from .models import AnalysisRun, SubstrateMark
 from .services import FIXED_LABELS, FIXED_SETTINGS, run_nd2_to_tiff
 
-TOOLS = ("convert", "viewer")  # the cards of the Analysis tab
+TOOLS = ("convert", "viewer", "substrate")  # the cards of the Analysis tab
 
 
 OTHER_IMAGES_MAX = 500  # images listed from the user's other experiments (newest first)
@@ -93,6 +94,9 @@ def tab_context(request, experiment):
         "other_images": other_images(request.user, experiment),
         "viewer_upload_categories": Attachment.Category.choices,
         "entry_type_choices": Entry.EntryType.choices,
+        "stack_files": [f for f in files if f.is_tiff],
+        "substrate_marks": list(experiment.substrate_marks.select_related("file", "marked_by")
+                                .filter(file__is_deleted=False)),
         "view_file": view_file if view_file.isdigit() else "",
         "show_info": request.GET.get("info") == "1",
     }
@@ -379,4 +383,104 @@ class SnapshotView(LoginRequiredMixin, ExperimentAccessMixin, View):
             figure.entry = entry
             figure.save(update_fields=["entry"])
         messages.success(request, "The view was added to the notebook as a new entry.")
+        return redirect(f"{experiment.get_absolute_url()}#entry-{entry.pk}")
+
+
+# ---------------------------------------------------------------------------
+# Step 2 of the TNT workflow: mark where the substrate starts in each z-stack
+# ---------------------------------------------------------------------------
+
+
+class TiffSideView(TiffMixin, View):
+    """Side view as PNG. ?axis=xz|yz&pos=&c=&t=&lo=&hi=&size="""
+
+    def get(self, request, pk, file_pk):
+        attachment = self.tiff(pk, file_pk)
+        axis = request.GET.get("axis", "xz")
+        if axis not in ("xz", "yz"):
+            axis = "xz"
+        try:
+            png, z_scale = tiffview.side_view_png(
+                attachment.file.path, axis=axis, pos=_int(request, "pos"), c=_int(request, "c"), t=_int(request, "t"),
+                low_pct=_float(request, "lo", 0.1, 0, 50), high_pct=_float(request, "hi", 99.9, 50, 100),
+                max_side=_int(request, "size", 1600),
+            )
+        except tiffview.ViewError as exc:
+            return JsonResponse({"error": str(exc)}, status=400)
+        response = HttpResponse(png, content_type="image/png")
+        response["Cache-Control"] = "private, max-age=3600"
+        response["X-Z-Scale"] = f"{z_scale:.4f}"
+        return response
+
+
+class SubstrateSaveView(LoginRequiredMixin, ExperimentAccessMixin, View):
+    """Save (or change) the substrate slice of one z-stack. Answers JSON."""
+
+    required_role = Role.EDITOR
+
+    def post(self, request, pk):
+        experiment = get_object_or_404(Experiment, pk=pk)
+        file_id = request.POST.get("file", "")
+        attachment = get_object_or_404(Attachment.objects.active(), pk=file_id if file_id.isdigit() else 0,
+                                       experiment=experiment)
+        if not attachment.is_tiff:
+            return JsonResponse({"error": "Only TIFF z-stacks can be marked."}, status=400)
+        try:
+            info = tiffview.describe(attachment.file.path)
+        except tiffview.ViewError as exc:
+            return JsonResponse({"error": str(exc)}, status=400)
+        start = request.POST.get("start", "")
+        if not start.isdigit() or not 1 <= int(start) <= info["z"]:
+            return JsonResponse({"error": f"The slice must be between 1 and {info['z']}."}, status=400)
+        channel = request.POST.get("c", "0")
+        channel_name = info["channels"][int(channel)] if channel.isdigit() and int(channel) < info["c"] else ""
+        display = {k: request.POST.get(k, "") for k in ("lo", "hi", "x", "y")}
+        mark, created = SubstrateMark.objects.update_or_create(
+            file=attachment,
+            defaults={"experiment": experiment, "substrate_start": int(start), "total_slices": info["z"],
+                      "channel": channel_name, "display": display, "notes": request.POST.get("notes", "")[:500],
+                      "marked_by": request.user},
+        )
+        return JsonResponse({"id": mark.pk, "file": attachment.pk, "name": attachment.original_name,
+                             "ratio": mark.ratio, "kept": mark.kept, "removed": mark.removed,
+                             "channel": mark.channel, "by": str(request.user),
+                             "at": timezone.localtime(mark.marked_at).strftime("%Y-%m-%d %H:%M"),
+                             "created": created})
+
+
+class SubstrateDeleteView(LoginRequiredMixin, ExperimentAccessMixin, View):
+    required_role = Role.EDITOR
+
+    def post(self, request, pk, mark_pk):
+        mark = get_object_or_404(SubstrateMark, pk=mark_pk, experiment_id=pk)
+        mark.delete()
+        return JsonResponse({"deleted": mark_pk})
+
+
+class SubstrateNotebookView(LoginRequiredMixin, ExperimentAccessMixin, View):
+    """Write the table of substrate marks into a new notebook entry
+    (replaces the numbers written by hand in the lab book)."""
+
+    required_role = Role.EDITOR
+
+    def post(self, request, pk):
+        experiment = get_object_or_404(Experiment, pk=pk)
+        marks = list(experiment.substrate_marks.select_related("file", "marked_by").filter(file__is_deleted=False))
+        if not marks:
+            messages.error(request, "No substrate marked yet.")
+            return redirect(tab_url(experiment, tool="substrate"))
+        rows = "".join(
+            f"<tr><td>{escape(m.file.original_name)}</td><td>{m.ratio}</td><td>{m.removed}</td><td>{m.kept or '—'}</td>"
+            f"<td>{escape(m.channel)}</td><td>{escape(m.notes)}</td></tr>"
+            for m in marks
+        )
+        content = (
+            "<p><strong>Substrate selection</strong> (slices of the glass, removed before counting TNTs)</p>"
+            "<table><thead><tr><th>Image</th><th>Substrate starts / total</th><th>Removed</th><th>Kept</th>"
+            f"<th>Channel</th><th>Notes</th></tr></thead><tbody>{rows}</tbody></table>"
+            "<p>Marked in the side views (XZ / YZ) of the ELN image viewer.</p>"
+        )
+        entry = Entry.objects.create(experiment=experiment, entry_type=Entry.EntryType.PROTOCOL,
+                                     content=sanitize(content), author=request.user)
+        messages.success(request, f"Substrate table ({len(marks)} image{'s' if len(marks) > 1 else ''}) added to the notebook.")
         return redirect(f"{experiment.get_absolute_url()}#entry-{entry.pk}")

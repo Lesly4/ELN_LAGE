@@ -20,7 +20,7 @@ from reportlab.platypus import Image, KeepTogether, Paragraph, SimpleDocTemplate
 from . import figureboard
 from .richtext import sanitize, to_text
 
-EXPORT_FORMAT_VERSION = "1.7"  # 1.1: entry revisions; 1.2: files; 1.3: file revisions; 1.4: content_html; 1.5: equipment; 1.6: project; 1.7: analysis runs  # increase when the JSON structure changes
+EXPORT_FORMAT_VERSION = "1.8"  # 1.1: entry revisions; 1.2: files; 1.3: file revisions; 1.4: content_html; 1.5: equipment; 1.6: project; 1.7: analysis runs; 1.8: substrate marks  # increase when the JSON structure changes
 
 
 def _person(user):
@@ -122,6 +122,21 @@ def experiment_to_dict(experiment, exported_by=None):
             }
             for r in experiment.analysis_runs.select_related("started_by", "entry")
                 .prefetch_related("inputs", "outputs__file", "outputs__source")
+        ],
+        "substrate_marks": [
+            {
+                "file": m.file.original_name,
+                "file_sha256": m.file.sha256,
+                "substrate_start": m.substrate_start,
+                "total_slices": m.total_slices,
+                "slices_removed": m.removed,
+                "slices_kept": m.kept,
+                "channel": m.channel,
+                "notes": m.notes,
+                "marked_by": _person(m.marked_by),
+                "marked_at": _dt(m.marked_at),
+            }
+            for m in experiment.substrate_marks.select_related("file", "marked_by").filter(file__is_deleted=False)
         ],
         "files": [
             {

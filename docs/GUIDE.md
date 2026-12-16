@@ -1469,3 +1469,44 @@ The page opens the new entry in the Notebook.
   `tiff-viewer.js` fills the hidden fields from `viewer.state()`.
 - Tests: `SnapshotTests` (entry + figure + burned-in bar, projection and one
   channel, hidden source refused, viewers cannot add). 160 tests.
+
+## Step 42. "Mark substrate": step 2 of the TNT workflow
+
+**Why (from the lab protocol, "Selezione substrato"):** tunnelling nanotubes
+float above the glass. Before counting them, the slices of the substrate
+are removed. In NIS-Elements the experimentalist opened "Show slices view"
+and the LUTs window, looked at the side views of the WGA channel, found the
+first slice where the substrate becomes evident and wrote start/total in the
+lab book, e.g. **26/29**: slices 26-29 removed, 1-25 kept. (Lesly confirmed:
+the glass is at the END of the stack, around slice 29.)
+
+**How to use it:** Analysis tab → **Mark substrate**. Pick a z-stack on the
+left. The view opens near the end of the stack, on the WGA/TRITC channel.
+- Top view (XY) with a yellow cross: click to choose where the side views cut.
+- YZ on the right, XZ below, like NIS-Elements. Click a side view (or use the
+  slider, ▲ ▼) to go to a slice; the yellow line shows the current slice.
+- Adjust the contrast, then **Substrate starts at slice N**. The removed
+  slices are shaded orange. **Next stack** jumps to the next one not marked.
+- The table below lists every image: substrate/total, removed, kept,
+  channel, notes, who and when. **Add table to notebook** writes it as a
+  Protocol step entry.
+
+**What changed**
+
+- Model `SubstrateMark` (one per TIFF; migration `analysis/0002`):
+  `substrate_start`, `total_slices`, channel, display settings, notes, who,
+  when; properties `ratio` ("26/29"), `removed`, `kept`.
+- `tiffview._z_profile()` cuts the stack along one line (fast path with
+  `tifffile.memmap` for uncompressed TIFF, page by page otherwise);
+  `side_view_png()` stretches z to its real proportion (z-step / pixel
+  size). The page shows at least 10 px per slice so thin stacks stay
+  clickable.
+- Views: `TiffSideView` (`/<pk>/files/<id>/tiff/side/?axis=xz|yz&pos=`),
+  `SubstrateSaveView` / `SubstrateDeleteView` (JSON, editors),
+  `SubstrateNotebookView`.
+- `static/js/substrate.js`, CSS `.sub-*`.
+- JSON export 1.8: `substrate_marks`.
+- Tests: `SubstrateTests`. 163 tests.
+
+**Next step (not done yet):** use the kept slices (1 to start-1) for the
+max projection on which TNTs are counted.

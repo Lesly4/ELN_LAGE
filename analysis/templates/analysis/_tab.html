@@ -23,6 +23,12 @@ viewer_files (each with .made_by run or None), other_images [(experiment, files)
       <span class="tool-text">Look at TIFF, PNG or JPEG images of this or your other experiments without downloading them: z-slices, channels, max projection, zoom. The (i) button tells where each file comes from.</span>
       <span class="tool-count">{{ viewer_files|length }} image{{ viewer_files|length|pluralize }} here{% if other_images %} · more in other experiments{% endif %}</span>
     </button>
+    <button type="button" class="tool-card" data-open-tool="substrate">
+      <span class="tool-icon tool-icon-substrate"><i class="bi bi-layers-half"></i></span>
+      <span class="tool-title">Mark substrate</span>
+      <span class="tool-text">Step 2 for TNTs: in the side views of each z-stack, mark the slice where the glass starts. Those slices are removed; the others are kept.</span>
+      <span class="tool-count">{{ substrate_marks|length }} of {{ stack_files|length }} stack{{ stack_files|length|pluralize }} marked</span>
+    </button>
     <div class="tool-card tool-card-soon" aria-disabled="true">
       <span class="tool-icon tool-icon-soon"><i class="bi bi-plus-lg"></i></span>
       <span class="tool-title">Next analysis steps</span>
@@ -228,6 +234,76 @@ viewer_files (each with .made_by run or None), other_images [(experiment, files)
     </div>
     {% endif %}
 
+  </section>
+
+
+  {# ================= Tool: substrate selection (TNT workflow, step 2) ================= #}
+  <section class="tool-panel" data-tool-panel="substrate" hidden>
+    <div class="tool-panel-header">
+      <button type="button" class="btn btn-link tool-back" data-tool-back><i class="bi bi-arrow-left"></i> All analysis tools</button>
+      <span class="tool-icon tool-icon-substrate small-icon"><i class="bi bi-layers-half"></i></span>
+      <h2>Mark substrate</h2>
+    </div>
+    {% if stack_files %}
+    <div class="sub-tool" data-substrate
+         data-save="{% url 'analysis:substrate_save' experiment.pk %}" data-can-edit="{{ can_edit|yesno:'1,' }}">
+      {% csrf_token %}
+      <div class="sub-files">
+        <div class="eln-section-title">Z-stacks</div>
+        {% for f in stack_files %}
+        <button type="button" class="sub-file{% if f.substrate_mark %} done{% endif %}" data-id="{{ f.pk }}"
+                data-info="{% url 'analysis:tiff_info' experiment.pk f.pk %}"
+                data-side="{% url 'analysis:tiff_side' experiment.pk f.pk %}">
+          <span class="sub-file-name">{{ f.original_name }}</span>
+          <span class="sub-file-mark">{% if f.substrate_mark %}{{ f.substrate_mark.ratio }}{% else %}to do{% endif %}</span>
+        </button>
+        {% endfor %}
+      </div>
+      <div class="sub-main">
+        <div class="sub-views">
+          <div class="sub-top"><img class="sub-top-img" alt="Top view (XY)" draggable="false"><div class="sub-cross-h"></div><div class="sub-cross-v"></div><span class="sub-tag">XY · slice <b class="sub-z-label"></b></span></div>
+          <div class="sub-yz"><img class="sub-yz-img" alt="Side view YZ" draggable="false"><div class="sub-zline"></div><div class="sub-removed"></div><span class="sub-tag">YZ</span></div>
+          <div class="sub-xz"><img class="sub-xz-img" alt="Side view XZ" draggable="false"><div class="sub-zline"></div><div class="sub-removed"></div><span class="sub-tag">XZ</span></div>
+          <div class="sub-help small">Click the top view to choose where the side views cut. Click a side view to go to that slice. Slice 1 is at the top (XZ) and on the left (YZ).</div>
+        </div>
+        <div class="sub-controls">
+          <div class="tv-row"><label>Slice</label><input type="range" class="form-range sub-z" min="0" value="0"><span class="sub-z-value"></span>
+            <button type="button" class="btn btn-sm btn-outline-light sub-z-prev" title="Previous slice">▲</button><button type="button" class="btn btn-sm btn-outline-light sub-z-next" title="Next slice">▼</button></div>
+          <div class="tv-row"><label>Channel</label><div class="sub-channels tv-channels"></div></div>
+          <div class="tv-row"><label>Contrast</label>
+            <span class="tv-label">black</span><input type="range" class="form-range sub-lo" min="0" max="20" step="0.1" value="0.1">
+            <span class="tv-label">white</span><input type="range" class="form-range sub-hi" min="80" max="100" step="0.1" value="99.9"></div>
+          {% if can_edit %}
+          <div class="sub-mark-row">
+            <input type="text" class="form-control form-control-sm sub-notes" maxlength="500" placeholder="Notes (optional), e.g. sample, condition">
+            <button type="button" class="btn btn-warning btn-sm sub-mark-btn"><i class="bi bi-flag-fill"></i> Substrate starts at slice <b class="sub-mark-z"></b></button>
+            <button type="button" class="btn btn-outline-light btn-sm sub-next-file" title="Next stack not marked yet">Next stack <i class="bi bi-arrow-right"></i></button>
+          </div>
+          {% endif %}
+          <div class="sub-status small"></div>
+        </div>
+      </div>
+    </div>
+    <div class="d-flex align-items-center justify-content-between mt-3 mb-1">
+      <div class="eln-section-title mb-0">Substrate per image</div>
+      {% if can_edit %}<form method="post" action="{% url 'analysis:substrate_notebook' experiment.pk %}">{% csrf_token %}
+        <button class="btn btn-sm btn-success" type="submit"><i class="bi bi-journal-plus"></i> Add table to notebook</button></form>{% endif %}
+    </div>
+    <table class="table table-sm eln-table sub-table">
+      <thead><tr><th>Image</th><th title="Slice where the substrate starts / total slices">Substrate / total</th><th>Removed</th><th>Kept</th><th>Channel</th><th>Notes</th><th>Marked</th><th></th></tr></thead>
+      <tbody>
+        {% for m in substrate_marks %}
+        <tr data-file="{{ m.file_id }}"><td>{{ m.file.original_name }}</td><td class="fw-semibold">{{ m.ratio }}</td><td>{{ m.removed }}</td><td>{{ m.kept|default:"—" }}</td>
+          <td>{{ m.channel }}</td><td class="small">{{ m.notes }}</td><td class="small text-muted">{{ m.marked_at|date:"Y-m-d H:i" }} · {{ m.marked_by }}</td>
+          <td>{% if can_edit %}<button type="button" class="btn btn-link btn-sm text-danger p-0 sub-delete" data-url="{% url 'analysis:substrate_delete' experiment.pk m.pk %}" title="Remove this mark"><i class="bi bi-x-lg"></i></button>{% endif %}</td></tr>
+        {% empty %}
+        <tr class="sub-empty"><td colspan="8" class="text-muted small">No substrate marked yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="tv-empty"><i class="bi bi-layers-half"></i><p>No TIFF z-stack in this experiment yet. Convert an .nd2 file or upload a TIFF first.</p></div>
+    {% endif %}
   </section>
 
 </div>

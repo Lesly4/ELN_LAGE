@@ -114,7 +114,7 @@ class ProjectTests(TestCase):
         experiment = self.experiment(self.project("LIVER-OX"))
         data = self.client.get(reverse("experiments:export", args=[experiment.pk, "json"])).json()
         self.assertEqual(data["project"]["identifier"], "LIVER-OX")
-        self.assertEqual(data["export"]["format_version"], "1.7")
+        self.assertEqual(data["export"]["format_version"], "1.8")
         pdf = self.client.get(reverse("experiments:export", args=[experiment.pk, "pdf"]))
         self.assertTrue(pdf.content.startswith(b"%PDF"))
 
