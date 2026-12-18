@@ -119,6 +119,10 @@ viewer_files (each with .made_by run or None), other_images [(experiment, files)
           {% for a in files %}<option value="{% url 'analysis:tiff_info' other.pk a.pk %}" data-id="{{ a.pk }}">{{ a.original_name }}</option>{% endfor %}
           </optgroup>{% endfor %}
         </select>
+        <div class="btn-group btn-group-sm tv-mode" role="group" aria-label="Layout of the views">
+          <button class="btn btn-outline-light active" type="button" data-mode="single" title="One large top view">Single view</button>
+          <button class="btn btn-outline-light" type="button" data-mode="ortho" title="Top view and the two side views (XZ, YZ) at once">Orthogonal views</button>
+        </div>
         <div class="btn-group btn-group-sm">
           <button class="btn btn-outline-light tv-info-btn" type="button" title="Where does this file come from? (provenance)" aria-pressed="false"><i class="bi bi-info-circle"></i></button>
           <button class="btn btn-outline-light tv-fit" type="button" title="Reset the display: whole image, centred in the frame"><i class="bi bi-arrow-counterclockwise"></i> Reset</button>
@@ -128,23 +132,72 @@ viewer_files (each with .made_by run or None), other_images [(experiment, files)
         </div>
         {% if can_edit %}<button type="button" class="btn btn-sm btn-success tv-notebook-btn ms-auto" data-bs-toggle="modal" data-bs-target="#tv-notebook-modal" title="Save this view as a figure in a new notebook entry"><i class="bi bi-journal-plus"></i> Add to notebook</button>{% endif %}
       </div>
-      <div class="tv-stage">
-        <img class="tv-image" alt="Selected image" draggable="false">
-        <div class="tv-zoombox">
-          <div class="tv-zoom">
-            <button type="button" class="tv-zoom-out" title="Zoom out"><i class="bi bi-dash-lg"></i></button>
-            <input type="range" class="tv-zoom-range" min="0" max="1000" step="1" value="0" aria-label="Zoom">
-            <button type="button" class="tv-zoom-in" title="Zoom in"><i class="bi bi-plus-lg"></i></button>
-            <span class="tv-zoom-value">100%</span>
+      <div class="tv-body">
+        <div class="tv-views">
+          <aside class="tv-info" hidden>
+            <button type="button" class="btn-close tv-info-close" aria-label="Close"></button>
+            <div class="tv-info-body"></div>
+          </aside>
+          <div class="tv-max-bar">
+            <button type="button" class="btn btn-sm btn-primary tv-unmax"><i class="bi bi-fullscreen-exit"></i> Back to 4 views</button>
+            <div class="btn-group btn-group-sm tv-max-jump">
+              <button type="button" class="btn btn-outline-light" data-jump="xy">XY</button><button type="button" class="btn btn-outline-light" data-jump="yz">YZ</button><button type="button" class="btn btn-outline-light" data-jump="xz">XZ</button><button type="button" class="btn btn-outline-light" data-jump="legend">Legend</button>
+            </div>
+            <span class="small text-muted ms-auto">Double-click or Esc: back</span>
           </div>
-          <div class="tv-scalebar"><div class="tv-scalebar-line"></div><span></span></div>
+          <section class="tv-pane tv-pane-xy" data-pane="xy">
+            <header class="tv-pane-head"><span class="tv-pane-dot"></span>Top view · XY<span class="tv-pane-info tv-xy-info"></span><button type="button" class="tv-max-btn" title="Enlarge this view (or double-click it)"><i class="bi bi-arrows-angle-expand"></i></button></header>
+            <div class="tv-pane-body">
+            <div class="tv-stage">
+              <img class="tv-image" alt="Selected image" draggable="false">
+              <div class="tv-cut tv-cut-v" hidden></div><div class="tv-cut tv-cut-h" hidden></div>
+              <div class="tv-zoombox">
+                <div class="tv-zoom">
+                  <button type="button" class="tv-zoom-out" title="Zoom out"><i class="bi bi-dash-lg"></i></button>
+                  <input type="range" class="tv-zoom-range" min="0" max="1000" step="1" value="0" aria-label="Zoom">
+                  <button type="button" class="tv-zoom-in" title="Zoom in"><i class="bi bi-plus-lg"></i></button>
+                  <span class="tv-zoom-value">100%</span>
+                </div>
+                <div class="tv-scalebar"><div class="tv-scalebar-line"></div><span></span></div>
+              </div>
+              <div class="tv-status"></div>
+              <div class="tv-spinner spinner-border spinner-border-sm text-light"></div>
+            </div>
+            </div>
+          </section>
+          <section class="tv-pane tv-pane-yz" data-pane="yz">
+            <header class="tv-pane-head"><span class="tv-pane-dot"></span>Side view · YZ<span class="tv-pane-info">x = <b class="tv-x-label"></b> · <span class="tv-zscale"></span></span><button type="button" class="tv-max-btn" title="Enlarge this view (or double-click it)"><i class="bi bi-arrows-angle-expand"></i></button></header>
+            <div class="tv-pane-body"><div class="tv-side tv-side-yz"><img alt="Side view YZ" draggable="false"><div class="tv-side-z"></div><div class="tv-side-cut"></div></div></div>
+          </section>
+          <section class="tv-pane tv-pane-xz" data-pane="xz">
+            <header class="tv-pane-head"><span class="tv-pane-dot"></span>Side view · XZ<span class="tv-pane-info">y = <b class="tv-y-label"></b> · <span class="tv-zscale"></span></span><button type="button" class="tv-max-btn" title="Enlarge this view (or double-click it)"><i class="bi bi-arrows-angle-expand"></i></button></header>
+            <div class="tv-pane-body"><div class="tv-side tv-side-xz"><img alt="Side view XZ" draggable="false"><div class="tv-side-z"></div><div class="tv-side-cut"></div></div></div>
+          </section>
+          <section class="tv-pane tv-pane-legend" data-pane="legend">
+            <header class="tv-pane-head"><span class="tv-pane-dot"></span>Legend<button type="button" class="tv-max-btn" title="Enlarge this view (or double-click it)"><i class="bi bi-arrows-angle-expand"></i></button></header>
+            <div class="tv-pane-body tv-legend">
+              <h6>Coloured lines</h6>
+              <div><i class="tv-key" style="--k:#f0b429"></i>vertical cut in XY → makes the YZ view</div>
+              <div><i class="tv-key" style="--k:#e8603c"></i>horizontal cut in XY → makes the XZ view</div>
+              <div><i class="tv-key" style="--k:#2ad1d1"></i>current slice (<span class="tv-legend-z"></span>)</div>
+              <h6>Axes</h6>
+              <div><i class="tv-key" style="--k:#ff5d5d"></i>X &nbsp; <i class="tv-key" style="--k:#46d369"></i>Y &nbsp; <i class="tv-key" style="--k:#5b8cff"></i>Z (slice 1 = first acquired)</div>
+              <h6>Tips</h6>
+              <div>Click a view to move the cuts. Drag or use the wheel in XY to pan and zoom.</div>
+              <div>Double-click a view (or <i class="bi bi-arrows-angle-expand"></i>) to enlarge it.</div>
+              <div><span class="tv-zscale-word">Z ×n</span>: the slices are drawn taller than they really are, so they can be read. Real sizes are in Image details.</div>
+            </div>
+          </section>
         </div>
-        <aside class="tv-info" hidden>
-          <button type="button" class="btn-close tv-info-close" aria-label="Close"></button>
-          <div class="tv-info-body"></div>
+        <aside class="tv-details" aria-label="Image details">
+          <h3><i class="bi bi-info-circle"></i> Image details</h3>
+          <div class="tv-details-body"></div>
+          <div class="tv-detail-group tv-cursor">
+            <h4>Under the cursor</h4>
+            <div class="tv-cursor-box"><div class="text-muted small">Move the mouse over the top view.</div></div>
+          </div>
+          <div class="tv-detail-group tv-origin"></div>
         </aside>
-        <div class="tv-status"></div>
-        <div class="tv-spinner spinner-border spinner-border-sm text-light"></div>
       </div>
       <div class="tv-controls">
         <div class="tv-row tv-z-row">
@@ -160,7 +213,6 @@ viewer_files (each with .made_by run or None), other_images [(experiment, files)
           <span class="tv-label">white</span><input type="range" class="form-range tv-hi" min="80" max="100" step="0.1" value="99.9">
           <button class="btn btn-link btn-sm tv-auto" type="button">Auto</button>
         </div>
-        <div class="tv-meta small text-muted"></div>
       </div>
       {% for f in viewer_files %}<template data-provenance="{{ f.pk }}">{% include "analysis/_provenance.html" %}</template>{% endfor %}
       {% for other, files in other_images %}{% for f in files %}<template data-provenance="{{ f.pk }}">{% include "analysis/_provenance.html" %}</template>{% endfor %}{% endfor %}

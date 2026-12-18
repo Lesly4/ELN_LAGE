@@ -25,7 +25,7 @@ from projects.permissions import ExperimentAccessMixin, Role, has_role, visible
 
 from . import tiffview
 from .forms import Nd2ToTiffForm, ViewerUploadForm
-from .models import AnalysisRun, SubstrateMark
+from .models import AnalysisOutput, AnalysisRun, SubstrateMark
 from .services import FIXED_LABELS, FIXED_SETTINGS, run_nd2_to_tiff
 
 TOOLS = ("convert", "viewer", "substrate")  # the cards of the Analysis tab
@@ -248,8 +248,22 @@ class TiffInfoView(TiffMixin, View):
             "size": attachment.size,
             "download": reverse("experiments:attachment_download", args=[pk, attachment.pk]),
             "plane": reverse("analysis:tiff_plane", args=[pk, attachment.pk]),
+            "side": reverse("analysis:tiff_side", args=[pk, attachment.pk]),
+            "value": reverse("analysis:tiff_value", args=[pk, attachment.pk]),
+            "origin": _origin(attachment),
         })
         return JsonResponse(info)
+
+
+def _origin(attachment):
+    """Short "where does it come from" for the image details panel (the (i) button has the full record)."""
+    output = AnalysisOutput.objects.filter(file=attachment).select_related("run", "source").first()
+    if output:
+        return {"kind": "conversion", "run": output.run.pk,
+                "source": output.source.original_name if output.source else "",
+                "date": timezone.localtime(output.run.started_at).strftime("%Y-%m-%d") if output.run.started_at else ""}
+    return {"kind": "upload", "by": str(attachment.uploaded_by or ""),
+            "date": timezone.localtime(attachment.uploaded_at).strftime("%Y-%m-%d") if attachment.uploaded_at else ""}
 
 
 class TiffPlaneView(TiffMixin, View):
@@ -400,8 +414,10 @@ class TiffSideView(TiffMixin, View):
         if axis not in ("xz", "yz"):
             axis = "xz"
         try:
+            channel = request.GET.get("c", "0")
+            channel = channel if channel == "all" else _int(request, "c")
             png, z_scale = tiffview.side_view_png(
-                attachment.file.path, axis=axis, pos=_int(request, "pos"), c=_int(request, "c"), t=_int(request, "t"),
+                attachment.file.path, axis=axis, pos=_int(request, "pos"), c=channel, t=_int(request, "t"),
                 low_pct=_float(request, "lo", 0.1, 0, 50), high_pct=_float(request, "hi", 99.9, 50, 100),
                 max_side=_int(request, "size", 1600),
             )
@@ -411,6 +427,32 @@ class TiffSideView(TiffMixin, View):
         response["Cache-Control"] = "private, max-age=3600"
         response["X-Z-Scale"] = f"{z_scale:.4f}"
         return response
+
+
+class TiffValueView(TiffMixin, View):
+    """Raw pixel value(s) under the cursor, as JSON. ?x=&y=&z=&t=&mip=1"""
+
+    def get(self, request, pk, file_pk):
+        attachment = self.tiff(pk, file_pk)
+        try:
+            result = tiffview.pixel_values(attachment.file.path, _int(request, "x"), _int(request, "y"),
+                                           z=_int(request, "z"), t=_int(request, "t"),
+                                           project=request.GET.get("mip") == "1")
+        except (tiffview.ViewError, IndexError, ValueError) as exc:
+            return JsonResponse({"error": str(exc)}, status=400)
+        return JsonResponse(result)
+
+
+class TiffZIntensityView(TiffMixin, View):
+    """Mean intensity of each slice, as JSON (the chart of the substrate tool). ?c=&t="""
+
+    def get(self, request, pk, file_pk):
+        attachment = self.tiff(pk, file_pk)
+        try:
+            values = tiffview.z_intensity(attachment.file.path, c=_int(request, "c"), t=_int(request, "t"))
+        except tiffview.ViewError as exc:
+            return JsonResponse({"error": str(exc)}, status=400)
+        return JsonResponse({"mean": values})
 
 
 class SubstrateSaveView(LoginRequiredMixin, ExperimentAccessMixin, View):

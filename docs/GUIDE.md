@@ -1554,3 +1554,26 @@ from what you see in the side views, as in NIS-Elements.
 **Try it yourself.** Open Analysis → Mark substrate, choose a stack, and resize the browser window. The rulers and arrows should stay on the image edges.
 
 **Limits.** The overlay is display only: it is not burned into any saved figure. Labels can crowd on very small panes (for example on a phone).
+
+## Step 45. Orthogonal views and the "Image details" panel in the viewer
+
+**Goal.** See a z-stack from three sides at once (top view XY, side views YZ and XZ), enlarge any view with a double-click, and read the image metadata in a clear, grouped panel instead of one grey line.
+
+**What changed**
+
+- `analysis/templates/analysis/_tab.html`: a **Single view / Orthogonal views** switch in the viewer header. The view area (`.tv-views`) holds four frames of the same size (`.tv-pane`, aspect ratio 1:1): XY (it contains the usual zoomable stage), YZ, XZ and a legend. A right column (`.tv-details`) shows the image details.
+- `static/js/tiff-viewer.js`:
+  - `setMode()` switches the layout (remembered in `localStorage`). Images without a z-stack (or RGB pictures) stay in single view.
+  - `cut = {x, y}`: where the side views cut the stack. A click in XY (without dragging) moves both cuts. A click in XZ moves x and the slice, and a click in YZ moves y and the slice. `updateLines()` draws the coloured lines: amber = the cut that makes YZ, orange-red = the cut that makes XZ, cyan = current slice.
+  - `zScaleLabels()`: the side views are stretched to fill their frame. The title bar shows how much ("Z ×21" means the slices are drawn 21 times taller than their real thickness).
+  - `toggleMax(name)`: a double-click on a view (or the ⤢ button in its title bar) enlarges it to the whole area. "Back to 4 views", a second double-click or Esc returns to the grid. Zoom, cuts, slice and contrast are kept.
+  - `renderDetails()`: groups Image (size, pixel size, field of view = size × pixel size, bit depth with its value range), Z-stack (slices, z-step, stack depth = (slices − 1) × z-step, voxel), Channels, File and Origin. `showCursor()` fills "Under the cursor": position in pixels and µm, then the **raw** value of each channel, asked from the server after a 150 ms pause.
+- `analysis/tiffview.py`: `side_view_png(..., c="all")` gives the colour overlay of all channels. `pixel_values()` reads one pixel (memory-mapped when the TIFF is uncompressed).
+- `analysis/views.py` + `urls.py`: `TiffValueView` (`/<pk>/files/<id>/tiff/value/?x=&y=&z=&t=&mip=`). `TiffInfoView` now also returns `side`, `value` and `origin`.
+- 4 new tests (`OrthogonalViewerTests`), 167 in total.
+
+**Why stacks look "stretched".** A confocal stack is usually much thinner than it is wide (for example 29 slices × 0.5 µm = 14 µm deep, against 212 µm wide). Drawn to scale, a side view would be a thin strip. Stretching Z is the usual choice in viewers such as Fiji's *Orthogonal Views*. The factor is always shown, so nobody measures on the stretched picture.
+
+**Try it yourself.** Open a converted multipage TIFF, choose *Orthogonal views*, click a nucleus in XY, then double-click the XZ frame. Press Esc to come back.
+
+**Limits.** "Under the cursor" works on the top view only. The values are raw file values, while the picture is an 8-bit rendering. Side views are rebuilt by the server each time a cut moves (fast for uncompressed TIFFs, slower for compressed ones).

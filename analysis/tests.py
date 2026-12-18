@@ -542,6 +542,9 @@ class SubstrateTests(TiffTestBase):
         from . import tiffview
         profile, _ = tiffview._z_profile(stack.file.path, "xz", 5, c=1)
         self.assertTrue(np.array_equal(profile, self.image.array[:, 1, 5, :]))  # real pixel values
+        means = self.client.get(reverse("analysis:tiff_zprofile", args=[self.experiment.pk, stack.pk]), {"c": 1}).json()["mean"]
+        self.assertEqual(len(means), 4)
+        self.assertAlmostEqual(means[2], float(self.image.array[2, 1].mean()), places=3)
 
     def test_mark_save_change_delete_and_notebook(self):
         stack = self.attach(self.paths[0].path)
@@ -572,3 +575,44 @@ class SubstrateTests(TiffTestBase):
         self.client.force_login(reader)
         response = self.client.post(reverse("analysis:substrate_save", args=[self.experiment.pk]), {"file": stack.pk, "start": 2})
         self.assertEqual(response.status_code, 403)
+
+
+class OrthogonalViewerTests(TiffTestBase):
+    """Orthogonal views (XY + XZ + YZ) and the image details panel of the viewer."""
+
+    def test_info_links_side_view_value_and_origin(self):
+        stack = self.attach(self.paths[0].path)
+        info = self.client.get(reverse("analysis:tiff_info", args=[self.experiment.pk, stack.pk])).json()
+        self.assertEqual(info["side"], reverse("analysis:tiff_side", args=[self.experiment.pk, stack.pk]))
+        self.assertEqual(info["value"], reverse("analysis:tiff_value", args=[self.experiment.pk, stack.pk]))
+        self.assertEqual(info["origin"]["kind"], "upload")  # not made by a conversion run here
+        self.assertEqual(info["size"], stack.size)
+
+    def test_pixel_values_under_the_cursor(self):
+        stack = self.attach(self.paths[0].path)  # ZCYX (4, 2, 30, 40)
+        url = reverse("analysis:tiff_value", args=[self.experiment.pk, stack.pk])
+        data = self.client.get(url, {"x": 7, "y": 3, "z": 2}).json()
+        self.assertEqual(data["values"], [int(self.image.array[2, c, 3, 7]) for c in range(2)])  # raw 16-bit values
+        data = self.client.get(url, {"x": 7, "y": 3, "mip": "1"}).json()
+        self.assertEqual(data["values"], [int(self.image.array[:, c, 3, 7].max()) for c in range(2)])
+        clamped = self.client.get(url, {"x": 999, "y": -5, "z": 99}).json()
+        self.assertEqual((clamped["x"], clamped["y"], clamped["z"]), (39, 0, 3))
+
+    def test_side_view_overlay_of_all_channels(self):
+        import io
+        from PIL import Image as PILImage
+        stack = self.attach(self.paths[0].path)
+        url = reverse("analysis:tiff_side", args=[self.experiment.pk, stack.pk])
+        overlay = PILImage.open(io.BytesIO(self.client.get(url, {"axis": "xz", "pos": 5, "c": "all"}).content))
+        self.assertEqual(overlay.mode, "RGB")  # colour overlay, same colours as the top view
+        single = PILImage.open(io.BytesIO(self.client.get(url, {"axis": "xz", "pos": 5, "c": 1}).content))
+        self.assertEqual(single.mode, "L")
+        self.assertEqual(overlay.size, single.size)
+
+    def test_page_has_layout_switch_and_details_panel(self):
+        self.attach(self.paths[0].path)
+        page = self.client.get(self.experiment.get_absolute_url())
+        self.assertContains(page, 'data-mode="ortho"')
+        self.assertContains(page, 'class="tv-details"')
+        self.assertContains(page, 'data-pane="xz"')
+        self.assertNotContains(page, "tv-meta")

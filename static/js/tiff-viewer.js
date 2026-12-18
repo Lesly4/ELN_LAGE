@@ -4,6 +4,12 @@
  * a PNG (analysis/tiffview.py). This script only asks for the right view
  * (z, time, channel, max projection, contrast) and handles zoom, pan, full
  * screen and a scale bar computed from the pixel size stored in the TIFF.
+ *
+ * Two layouts: "Single view" (one large top view) and "Orthogonal views"
+ * (2 x 2 equal frames: XY | YZ / XZ | legend). The views are linked: a click
+ * moves the cuts (x, y) or the slice (z) in all of them. A double-click (or
+ * the button in the title bar) enlarges one view to the whole area.
+ * The "Image details" panel on the right lists the metadata by group.
  */
 (function () {
   "use strict";
@@ -18,6 +24,10 @@
     const stage = $(".tv-stage"), img = $(".tv-image"), spinner = $(".tv-spinner"), status = $(".tv-status");
     const z = $(".tv-z"), t = $(".tv-t"), mip = $(".tv-mip"), lo = $(".tv-lo"), hi = $(".tv-hi");
     let info = null, channel = "all", timer = null, requestId = 0;
+    const views = $(".tv-views");
+    let mode = "single";            // "single" | "ortho"
+    let cut = { x: 0, y: 0 };       // image pixel where the side views cut the stack
+    let sideKey = "", sideTimer = null, valueTimer = null;
     let view = { scale: 1, x: 0, y: 0 };  // screen px per image px, and offset
     let userZoomed = false;  // until the user zooms or pans, the image follows the frame size
     const MIN_SCALE = 0.02, MAX_SCALE = 16;
@@ -43,10 +53,14 @@
       $(".tv-z-row").style.display = info.z > 1 ? "" : "none";
       $(".tv-t-row").style.display = info.t > 1 ? "" : "none";
       buildChannels();
-      const meta = [`${info.width} × ${info.height} px`, `${info.z} slice${info.z > 1 ? "s" : ""}`, info.rgb ? "RGB colour" : `${info.c} channel${info.c > 1 ? "s" : ""}`, info.dtype];
-      if (info.pixel_size_um) meta.push(`${info.pixel_size_um.toPrecision(4)} µm/pixel`);
-      if (info.z_step_um && info.z > 1) meta.push(`z-step ${info.z_step_um} µm`);
-      $(".tv-meta").textContent = meta.join(" · ");
+      cut = { x: Math.floor(info.width / 2), y: Math.floor(info.height / 2) };
+      sideKey = "";
+      renderDetails();
+      const canOrtho = info.z > 1 && !info.rgb;
+      const orthoBtn = root.querySelector('[data-mode="ortho"]');
+      orthoBtn.disabled = !canOrtho;
+      orthoBtn.title = canOrtho ? "Top view and the two side views (XZ, YZ) at once" : "Side views need a z-stack (several slices)";
+      setMode(canOrtho ? (localStorage.getItem("eln.viewer.mode") || mode) : "single", false);
       img.dataset.fitted = "";
       render(true);
     }
@@ -65,6 +79,7 @@
           channel = value;
           box.querySelectorAll(".tv-ch").forEach((x) => x.classList.toggle("active", x === b));
           render(true);
+          renderDetails();
         });
         box.appendChild(b);
       };
@@ -85,6 +100,10 @@
       $(".tv-t-value").textContent = `${+t.value + 1}/${info.t}`;
       z.disabled = zGo.disabled = mip.checked;
       if (document.activeElement !== zGo) zGo.value = +z.value + 1;  // follow the slider, but not while typing
+      $(".tv-xy-info").innerHTML = info.z > 1 ? (mip.checked ? "max projection" : `slice <b>${+z.value + 1}</b> / ${info.z}`) : "";
+      $(".tv-legend-z").textContent = mip.checked ? "max projection: no single slice" : `slice ${+z.value + 1}`;
+      updateLines();
+      if (mode === "ortho") loadSides();
       clearTimeout(timer);
       timer = setTimeout(() => {
         const id = ++requestId, src = url();
@@ -110,6 +129,7 @@
       scaleBar();
       // Light up Reset once the display differs from the automatic one.
       $(".tv-fit").classList.toggle("tv-changed", userZoomed);
+      updateLines();
     }
 
     function fit() {
@@ -164,10 +184,29 @@
     // Keep the image fitted when the frame changes size (window, full screen, tab shown).
     new ResizeObserver(() => { if (info && !userZoomed) fit(); }).observe(stage);
 
-    stage.addEventListener("pointerdown", (e) => { drag = { x: e.clientX - view.x, y: e.clientY - view.y }; stage.setPointerCapture(e.pointerId); stage.classList.add("dragging"); });
-    stage.addEventListener("pointermove", (e) => { if (!drag) return; userZoomed = true; view.x = e.clientX - drag.x; view.y = e.clientY - drag.y; apply(); });
-    stage.addEventListener("pointerup", () => { drag = null; stage.classList.remove("dragging"); });
-    stage.addEventListener("dblclick", (e) => { const r = stage.getBoundingClientRect(); zoomAt(2, e.clientX - r.left, e.clientY - r.top); });
+    // Drag = pan; a click without moving = move the cuts (orthogonal views).
+    stage.addEventListener("pointerdown", (e) => {
+      drag = { x: e.clientX - view.x, y: e.clientY - view.y, sx: e.clientX, sy: e.clientY, moved: false };
+      stage.setPointerCapture(e.pointerId); stage.classList.add("dragging");
+    });
+    stage.addEventListener("pointermove", (e) => {
+      showCursor(e);
+      if (!drag) return;
+      if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4) return;
+      drag.moved = true; userZoomed = true; view.x = e.clientX - drag.x; view.y = e.clientY - drag.y; apply();
+    });
+    stage.addEventListener("pointerup", (e) => {
+      if (drag && !drag.moved && mode === "ortho" && info) {
+        const p = imagePoint(e);
+        if (p) { cut = { x: p.x, y: p.y }; updateLines(); loadSides(); }
+      }
+      drag = null; stage.classList.remove("dragging");
+    });
+    stage.addEventListener("pointerleave", () => clearTimeout(valueTimer));
+    stage.addEventListener("dblclick", (e) => {
+      if (mode === "ortho") { toggleMax("xy"); return; }
+      const r = stage.getBoundingClientRect(); zoomAt(2, e.clientX - r.left, e.clientY - r.top);
+    });
 
     $(".tv-fit").addEventListener("click", () => { fit(); render(false); });
     $(".tv-one").addEventListener("click", () => {
@@ -193,6 +232,206 @@
     zGo.addEventListener("change", goToSlice);
     zGo.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); goToSlice(); zGo.select(); } });
     select.addEventListener("change", () => { loadFile(); fillInfo(); });
+
+    // ---------- orthogonal views ----------
+    // Image pixel under the mouse in the top view (null outside the image).
+    function imagePoint(e) {
+      const r = stage.getBoundingClientRect();
+      const x = Math.floor((e.clientX - r.left - view.x) / view.scale), y = Math.floor((e.clientY - r.top - view.y) / view.scale);
+      return x >= 0 && y >= 0 && x < info.width && y < info.height ? { x, y } : null;
+    }
+
+    function setMode(next, refit = true) {
+      mode = next;
+      root.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
+      views.classList.toggle("ortho", mode === "ortho");
+      if (mode !== "ortho") unmax();
+      if (info && refit) { if (!userZoomed) fit(); render(false); }
+      updateLines();
+      if (mode === "ortho") loadSides();
+    }
+    root.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => {
+      if (b.disabled) return;
+      localStorage.setItem("eln.viewer.mode", b.dataset.mode);
+      setMode(b.dataset.mode);
+    }));
+
+    // Cut lines in XY, slice + cut lines in the side views, labels.
+    function updateLines() {
+      if (!info) return;
+      const on = mode === "ortho";
+      const v = $(".tv-cut-v"), h = $(".tv-cut-h");
+      v.hidden = h.hidden = !on;
+      if (on) {
+        v.style.left = `${view.x + (cut.x + 0.5) * view.scale}px`;
+        h.style.top = `${view.y + (cut.y + 0.5) * view.scale}px`;
+      }
+      $(".tv-x-label").textContent = cut.x; $(".tv-y-label").textContent = cut.y;
+      const zf = (+z.value + 0.5) / info.z;
+      root.querySelectorAll(".tv-side-z").forEach((el) => { el.hidden = mip.checked; });
+      $(".tv-side-xz .tv-side-z").style.top = `calc(${zf * 100}% - 1px)`;
+      $(".tv-side-yz .tv-side-z").style.left = `calc(${zf * 100}% - 1px)`;
+      $(".tv-side-xz .tv-side-cut").style.left = `${((cut.x + 0.5) / info.width) * 100}%`;
+      $(".tv-side-yz .tv-side-cut").style.top = `${((cut.y + 0.5) / info.height) * 100}%`;
+      zScaleLabels();
+    }
+
+    // How much the side views are stretched in Z compared with the real proportions.
+    function zScaleLabels() {
+      const box = $(".tv-side-xz");
+      let text = "Z stretched";
+      if (info.z_step_um && info.pixel_size_um && box.clientWidth) {
+        const realPerSlice = (box.clientWidth / info.width) * (info.z_step_um / info.pixel_size_um);
+        const k = (box.clientHeight / info.z) / realPerSlice;
+        text = `Z ×${k >= 10 ? Math.round(k) : k.toFixed(1)}`;
+      }
+      root.querySelectorAll(".tv-zscale").forEach((el) => { el.textContent = text; });
+      $(".tv-zscale-word").textContent = text.startsWith("Z ×") ? text : "Z stretched";
+    }
+
+    function loadSides() {
+      if (!info || mode !== "ortho" || !info.side) return;
+      const key = [cut.x, cut.y, channel, t.value, lo.value, hi.value, select.value].join("|");
+      if (key === sideKey) return;
+      sideKey = key;
+      clearTimeout(sideTimer);
+      sideTimer = setTimeout(() => {
+        const common = { c: channel, t: t.value, lo: lo.value, hi: hi.value, size: 1200 };
+        $(".tv-side-xz img").src = `${info.side}?${new URLSearchParams({ ...common, axis: "xz", pos: cut.y })}`;
+        $(".tv-side-yz img").src = `${info.side}?${new URLSearchParams({ ...common, axis: "yz", pos: cut.x })}`;
+      }, 150);
+    }
+
+    // Click in a side view: XZ moves x and the slice, YZ moves y and the slice.
+    root.querySelectorAll(".tv-side").forEach((box) => {
+      const isXZ = box.classList.contains("tv-side-xz");
+      box.addEventListener("click", (e) => {
+        if (!info) return;
+        const r = box.getBoundingClientRect();
+        const fx = Math.min(Math.max((e.clientX - r.left) / r.width, 0), 0.9999);
+        const fy = Math.min(Math.max((e.clientY - r.top) / r.height, 0), 0.9999);
+        if (isXZ) { cut.x = Math.floor(fx * info.width); z.value = Math.floor(fy * info.z); }
+        else { cut.y = Math.floor(fy * info.height); z.value = Math.floor(fx * info.z); }
+        if (mip.checked) mip.checked = false;
+        render(false); loadSides();
+      });
+      box.addEventListener("dblclick", () => toggleMax(isXZ ? "xz" : "yz"));
+    });
+    new ResizeObserver(() => { if (info) updateLines(); }).observe($(".tv-side-xz"));
+
+    // ---------- enlarge one view (double-click or the button in its title bar) ----------
+    let maxed = null;
+    function toggleMax(name) {
+      if (mode !== "ortho") return;
+      if (maxed === name) { unmax(); return; }
+      if (!maxed) views.style.setProperty("--tv-max-h", `${Math.max(views.querySelector(".tv-pane-body").clientHeight * 2 + 40, 420)}px`);
+      maxed = name;
+      views.classList.add("has-max");
+      views.querySelectorAll(".tv-pane").forEach((p) => p.classList.toggle("is-max", p.dataset.pane === name));
+      views.querySelectorAll("[data-jump]").forEach((b) => b.classList.toggle("active", b.dataset.jump === name));
+      afterResize();
+    }
+    function unmax() {
+      if (!maxed) return;
+      maxed = null;
+      views.classList.remove("has-max");
+      views.querySelectorAll(".tv-pane").forEach((p) => p.classList.remove("is-max"));
+      afterResize();
+    }
+    function afterResize() { requestAnimationFrame(() => { if (info) { if (!userZoomed) fit(); updateLines(); } }); }
+    views.querySelectorAll(".tv-max-btn").forEach((b) => b.addEventListener("click", (e) => {
+      e.stopPropagation(); toggleMax(b.closest(".tv-pane").dataset.pane);
+    }));
+    views.querySelectorAll(".tv-pane-head").forEach((h) => h.addEventListener("dblclick", () => toggleMax(h.closest(".tv-pane").dataset.pane)));
+    $(".tv-legend").addEventListener("dblclick", () => toggleMax("legend"));
+    $(".tv-unmax").addEventListener("click", unmax);
+    views.querySelectorAll("[data-jump]").forEach((b) => b.addEventListener("click", () => toggleMax(b.dataset.jump)));
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && maxed && !document.querySelector(".modal.show") && !document.fullscreenElement) unmax();
+    });
+
+    // ---------- image details panel ----------
+    const esc = (v) => String(v).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+    const num = (v, d = 2) => (+v).toLocaleString("en-US", { maximumFractionDigits: d }).replace(/,/g, " ");
+    function bitDepth(dtype) {
+      const m = /^(u?)int(\d+)$/.exec(dtype || "");
+      if (m) {
+        const bits = +m[2];
+        const range = m[1] ? `0–${num(2 ** bits - 1, 0)}` : `±${num(2 ** (bits - 1), 0)}`;
+        return `${bits}-bit <small>(${range})</small>`;
+      }
+      return /^float(\d+)$/.test(dtype) ? `${dtype.slice(5)}-bit decimal` : esc(dtype);
+    }
+    const row = (label, value) => `<div class="tv-detail-row"><span>${label}</span><span>${value}</span></div>`;
+    const group = (title, rows) => `<div class="tv-detail-group"><h4>${title}</h4>${rows}</div>`;
+    function renderDetails() {
+      if (!info) return;
+      const px = info.pixel_size_um;
+      let html = group("Image",
+        row("Size", `${info.width} × ${info.height} px`)
+        + (px ? row("Pixel size", `${num(px, 4)} µm`) + row("Field of view", `${num(info.width * px, 1)} × ${num(info.height * px, 1)} µm`)
+              : row("Pixel size", "<small>not stored in the file</small>"))
+        + row("Bit depth", bitDepth(info.dtype))
+        + (info.rgb ? row("Colour", "RGB") : ""));
+      if (info.z > 1) {
+        const step = info.z_step_um ? +info.z_step_um : null;
+        html += group("Z-stack",
+          row("Slices", info.z)
+          + row("Z-step", step ? `${num(step, 3)} µm` : "<small>unknown</small>")
+          + (step ? row("Stack depth", `${num((info.z - 1) * step, 2)} µm`) : "")
+          + (step && px ? row("Voxel", `${num(px, 3)} × ${num(px, 3)} × ${num(step, 3)} µm`) : ""));
+      }
+      if (info.t > 1) html += group("Time", row("Time points", info.t));
+      if (!info.rgb) {
+        html += group(`Channels (${info.c})`, info.channels.map((name, i) =>
+          row(`${info.c > 1 ? `<span class="tv-dot" style="background:${COLORS[info.colors[i]]}"></span>` : ""}C${i + 1}`, esc(name))).join(""));
+      }
+      html += group("File", row("Name", `<small>${esc(info.name)}</small>`) + row("Size", fileSize(info.size)));
+      $(".tv-details-body").innerHTML = html;
+      const o = info.origin || {};
+      $(".tv-origin").innerHTML = "<h4>Origin</h4>"
+        + (o.kind === "conversion" ? row("Made from", `<small>${esc(o.source || "converted file")}</small>`) + row("Converted", esc(o.date)) + row("Run", `#${o.run}`)
+           : row("Uploaded", esc(o.date)) + (o.by ? row("By", esc(o.by)) : ""))
+        + '<button type="button" class="btn btn-link tv-origin-more"><i class="bi bi-info-circle"></i> Full provenance</button>';
+      $(".tv-origin-more").addEventListener("click", () => setInfo(true));
+      $(".tv-cursor-box").innerHTML = `<div class="text-muted small">Move the mouse over the top view.</div>`;
+    }
+    function fileSize(bytes) {
+      if (!bytes && bytes !== 0) return "";
+      const units = ["B", "KB", "MB", "GB"]; let k = 0, v = bytes;
+      while (v >= 1024 && k < units.length - 1) { v /= 1024; k++; }
+      return `${num(v, k ? 1 : 0)} ${units[k]}`;
+    }
+
+    // "Under the cursor": position at once, raw value after a short pause (asked to the server).
+    function showCursor(e) {
+      if (!info) return;
+      const p = imagePoint(e);
+      const box = $(".tv-cursor-box");
+      clearTimeout(valueTimer);
+      if (!p) return;
+      const px = info.pixel_size_um, zi = +z.value;
+      const zLabel = info.z > 1 ? (mip.checked ? " · max proj." : ` · z ${zi + 1}`) : "";
+      let html = row("Position", `x ${p.x} · y ${p.y}${zLabel}`);
+      if (px) {
+        const zum = info.z > 1 && info.z_step_um && !mip.checked ? ` · ${num(zi * info.z_step_um, 2)}` : "";
+        html += row("In µm", `${num(p.x * px, 1)} · ${num(p.y * px, 1)}${zum}`);
+      }
+      box.innerHTML = html + '<div class="tv-cursor-values"></div>';
+      valueTimer = setTimeout(async () => {
+        const q = new URLSearchParams({ x: p.x, y: p.y, z: zi, t: t.value });
+        if (mip.checked) q.set("mip", "1");
+        try {
+          const r = await fetch(`${info.value}?${q}`, { credentials: "same-origin" });
+          if (!r.ok) return;
+          const data = await r.json();
+          const target = box.querySelector(".tv-cursor-values");
+          if (!target) return;
+          const names = info.rgb ? ["R", "G", "B"] : info.channels;
+          target.innerHTML = data.values.map((v, i) => row(`Value${names.length > 1 || info.c > 1 ? ` (${esc(names[i] || `C${i + 1}`)})` : ""}`, num(v, 4))).join("");
+        } catch (err) { /* network hiccup: keep the position only */ }
+      }, 150);
+    }
 
     // ---------- (i) provenance panel: where the shown file comes from ----------
     const infoBtn = $(".tv-info-btn"), infoBox = $(".tv-info"), infoBody = $(".tv-info-body");

@@ -325,10 +325,21 @@ def _z_profile(path, axis, pos, c=0, t=0):
 def side_view_png(path, axis="xz", pos=0, c=0, t=0, low_pct=0.1, high_pct=99.9, max_side=1600):
     """PNG of a side view, with z stretched to its real proportion
     (z-step / pixel size) so the stack is not flattened. Slice 1 is at the top
-    (XZ) or on the left (YZ), as in the stack. Returns (png, z_scale)."""
-    profile, info = _z_profile(path, axis, pos, c, t)
-    norm, _, _ = scale(profile, low_pct, high_pct)
-    image = Image.fromarray((norm * 255).astype(np.uint8))  # (Z, N): one row per slice
+    (XZ) or on the left (YZ), as in the stack. c="all" gives the colour overlay
+    of all channels (same colours as the top view). Returns (png, z_scale)."""
+    info = describe(path)
+    if c == "all" and info["c"] > 1:
+        canvas = None
+        for ci in range(info["c"]):
+            profile, info = _z_profile(path, axis, pos, ci, t)
+            norm, _, _ = scale(profile, low_pct, high_pct)
+            layer = norm[..., None] * np.array(OVERLAY_COLORS[ci % len(OVERLAY_COLORS)], np.float32)
+            canvas = layer if canvas is None else canvas + layer
+        image = Image.fromarray((np.clip(canvas, 0, 1) * 255).astype(np.uint8))
+    else:
+        profile, info = _z_profile(path, axis, pos, 0 if c == "all" else int(c), t)
+        norm, _, _ = scale(profile, low_pct, high_pct)
+        image = Image.fromarray((norm * 255).astype(np.uint8))  # (Z, N): one row per slice
     n = profile.shape[1]
     shrink = min(1.0, max_side / n)
     z_scale = 1.0
@@ -341,3 +352,47 @@ def side_view_png(path, axis="xz", pos=0, c=0, t=0, low_pct=0.1, high_pct=99.9, 
     buffer = io.BytesIO()
     image.save(buffer, "PNG", compress_level=1)
     return buffer.getvalue(), z_scale
+
+
+def pixel_values(path, x, y, z=0, t=0, project=False):
+    """Raw value(s) of one pixel, one per channel (3 for RGB pictures).
+    Used by "Under the cursor" in the image details of the viewer."""
+    info = describe(path)
+    x = min(max(int(x), 0), info["width"] - 1)
+    y = min(max(int(y), 0), info["height"] - 1)
+    z = min(max(int(z), 0), info["z"] - 1)
+    if info["rgb"] or not _is_tiff(path):
+        value = read_plane(path)[y, x]
+        values = np.atleast_1d(value)[:3].tolist()
+    elif not project and set(info["axes"]) <= set("TZCYX"):
+        values = None
+        try:  # fast path: uncompressed TIFF read straight from disk
+            data = tifffile.memmap(path, mode="r")
+            if data.ndim == len(info["axes"]):
+                index = tuple({"T": t, "C": slice(None), "Z": z, "Y": y, "X": x}[a] for a in info["axes"])
+                values = np.atleast_1d(np.array(data[index])).tolist()
+        except Exception:
+            values = None
+        if values is None:
+            values = [read_plane(path, z=z, c=ci, t=t)[y, x].item() for ci in range(info["c"])]
+    else:
+        values = [read_plane(path, z=z, c=ci, t=t, project=project)[y, x].item() for ci in range(info["c"])]
+    return {"x": x, "y": y, "z": z, "values": [v if isinstance(v, int) else round(float(v), 4) for v in values]}
+
+
+def z_intensity(path, c=0, t=0):
+    """Mean intensity of each slice (whole plane) for one channel.
+    The substrate often shows as a rise of the membrane signal near the glass."""
+    info = describe(path)
+    if info["rgb"] or info["z"] < 2:
+        raise ViewError("This image has no z-stack.")
+    if _is_tiff(path) and set(info["axes"]) <= set("TZCYX") and "Z" in info["axes"]:
+        try:
+            data = tifffile.memmap(path, mode="r")
+            if data.ndim == len(info["axes"]):
+                index = tuple({"T": t, "C": c, "Z": slice(None), "Y": slice(None), "X": slice(None)}[a] for a in info["axes"])
+                stack = data[index]
+                return [float(stack[z].mean(dtype=np.float64)) for z in range(stack.shape[0])]
+        except Exception:
+            pass
+    return [float(read_plane(path, z=z, c=c, t=t).mean(dtype=np.float64)) for z in range(info["z"])]

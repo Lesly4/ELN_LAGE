@@ -111,7 +111,7 @@ source .venv/bin/activate        # 2. activate it (in every new terminal)
 pip install -r requirements.txt  # 3. install the dependencies
 python manage.py migrate         # 4. create or update the database tables
 python manage.py createsuperuser # 5. create the administrator account
-python manage.py test            # 6. optional: 163 tests should pass
+python manage.py test            # 6. optional: 167 tests should pass
 python manage.py runserver 8001  # 7. open http://127.0.0.1:8001/
 ```
 
