@@ -141,7 +141,7 @@ def exact_calibration(info, attachment):
         return
     record = output.run.input_info.get(str(output.source_id)) or {}
     sizes = record.get("pixel_size_um") or []
-    if not sizes and output.run.workflow == AnalysisRun.Workflow.REMOVE_SUBSTRATE and output.source:
+    if not sizes and output.run.workflow != AnalysisRun.Workflow.ND2_TO_TIFF and output.source:
         # a trimmed file: look one step further back, at the file it was cut from
         return exact_calibration(info, output.source)
     if sizes and sizes[0]:
@@ -299,3 +299,129 @@ def write_substack_entry(run):
     run.entry = entry
     run.save(update_fields=["entry"])
     return entry
+
+
+def near_substrate_plan(substrate_start, z_step_um, distance_um):
+    """Step 4 of the TNT protocol: which slices are closer than `distance_um` to the glass.
+
+    Heights are measured from the FIRST substrate slice (counted from 1): slice k is
+    (substrate_start - k) * z_step µm above it. Slices less than `distance_um` above it
+    are removed; the slice exactly at `distance_um` is kept.
+    Example: substrate at 26, z-step 0.5 µm, 5 µm -> remove 17-25 (9 slices), keep 1-16.
+    Returns (last kept slice, number of slices removed).
+    """
+    import math
+
+    if not z_step_um or z_step_um <= 0:
+        raise converters.ConversionError("The z-step of this stack is unknown, so distances in µm cannot be turned into slices.")
+    # slices to step down from the substrate to reach the distance (the tolerance absorbs float noise
+    # in z-steps such as 0.49999999999 µm, so 5 µm / 0.5 µm counts as exactly 10 steps)
+    steps = math.ceil(distance_um / z_step_um - 1e-6)
+    last_kept = substrate_start - steps
+    return last_kept, substrate_start - 1 - last_kept
+
+
+def run_remove_near_substrate(experiment, user, mark, sources, distance_um, add_entry=True):
+    """Step 4: from the step 3 files (slices 1..start-1) keep only the slices at least
+    `distance_um` above the first substrate slice, in NEW TIFFs. All or nothing."""
+    from . import substack
+    from .tiffview import describe
+
+    run = AnalysisRun.objects.create(
+        experiment=experiment, workflow=AnalysisRun.Workflow.REMOVE_NEAR_SUBSTRATE, status=AnalysisRun.Status.FAILED,
+        parameters={
+            "rule": "remove the slices less than the distance above the first substrate slice (heights = slices x z-step)",
+            "distance_um": distance_um, "mark": {"id": mark.pk, "file": mark.file.original_name, "substrate": mark.ratio},
+            "bit_depth": "kept (pixel values copied, no rescaling)",
+            "calibration": "pixel size and z-step copied from the original",
+        },
+        software=converters.software_versions(), started_by=user, started_at=timezone.now(),
+    )
+    log, input_info, saved = [], {}, []
+    try:
+        with transaction.atomic(), tempfile.TemporaryDirectory() as tmp:
+            for source in sources:
+                info = describe(source.file.path)
+                exact_calibration(info, source)
+                depth = info.get("z") or 1
+                if depth != mark.substrate_start - 1:
+                    raise converters.ConversionError(
+                        f"{source.original_name} has {depth} slices, but step 3 with the mark {mark.ratio} "
+                        f"keeps {mark.substrate_start - 1}.")
+                z_step = info.get("z_step_um")
+                last_kept, n_removed = near_substrate_plan(mark.substrate_start, z_step, distance_um)
+                if last_kept < 1:
+                    raise converters.ConversionError(
+                        f"Nothing would be left: the whole stack is less than {distance_um:g} µm above the substrate.")
+                origin = AnalysisOutput.objects.filter(file=source).select_related("source").first()
+                stem = Path(origin.source.original_name if origin and origin.source else source.original_name).stem
+                name = f"{stem}_z1-{last_kept}_above{distance_um:g}um.tif"
+                record = {
+                    "source_file": source.original_name, "source_sha256": source.sha256, "substrate_mark": mark.ratio,
+                    "distance_um": distance_um, "z_step_um": z_step, "kept_slices": [1, last_kept],
+                    "removed_slices": [last_kept + 1, mark.substrate_start - 1] if n_removed else [], "analysis_run": run.pk,
+                }
+                log.append(f"{source.original_name}: keep 1–{last_kept}, remove {n_removed} slice(s) below {distance_um:g} µm")
+                out_path = Path(tmp) / f"{source.pk}_{name}"
+                if n_removed:
+                    shape, axes, dtype = substack.keep_first_slices(
+                        source.file.path, out_path, last_kept, extra_info={"near_substrate_removed": record})
+                else:  # nothing to remove: an identical copy keeps the chain of files complete
+                    import shutil
+                    shutil.copyfile(source.file.path, out_path)
+                    shape, axes, dtype = info.get("shape", []), info.get("axes", ""), info.get("dtype", "")
+                attachment = _save_attachment(
+                    experiment, user, out_path, name, Attachment.Category.PROCESSED,
+                    f"Slices 1–{last_kept} of {source.original_name}: at least {distance_um:g} µm above the substrate "
+                    f"({n_removed} slice{'s' if n_removed != 1 else ''} removed), analysis run #{run.pk}",
+                )
+                saved.append(attachment.file.name)
+                AnalysisOutput.objects.create(
+                    run=run, file=attachment, source=source, kind=AnalysisOutput.Kind.ABOVE,
+                    channel=origin.channel if origin else "", position=origin.position if origin else None,
+                    image_info={"shape": list(shape), "axes": axes, "dtype": dtype},
+                )
+                input_info[str(source.pk)] = {
+                    "name": source.original_name, "sha256": source.sha256, "z_step_um": z_step,
+                    "distance_um": distance_um, "kept": [1, last_kept],
+                    "removed": [last_kept + 1, mark.substrate_start - 1] if n_removed else [],
+                    "substrate_start": mark.substrate_start, "mark_id": mark.pk,
+                    "pixel_size_um": [info.get("pixel_size_um"), info.get("pixel_size_um"), z_step],
+                }
+                log.append(f"  wrote {name} {axes} {list(shape)} {dtype}")
+            run.status = AnalysisRun.Status.SUCCESS
+    except converters.ConversionError as exc:
+        log.append(f"FAILED: {exc}")
+        _discard_files(saved)
+    except Exception as exc:  # unexpected: keep the message for the log
+        log.append(f"FAILED (unexpected error): {type(exc).__name__}: {exc}")
+        _discard_files(saved)
+    run.inputs.set(sources)
+    run.finished_at = timezone.now()
+    run.log = "\n".join(log)
+    run.input_info = input_info
+    run.save()
+    if add_entry and run.status == AnalysisRun.Status.SUCCESS:
+        rows = "".join(
+            f"<tr><td>{escape(o.source.original_name)}</td><td>{mark.ratio}</td>"
+            f"<td>{escape(str(rec.get('z_step_um')))} µm</td>"
+            f"<td>{'–'.join(map(str, rec['removed'])) if rec.get('removed') else 'none'}</td>"
+            f"<td>{rec['kept'][0]}–{rec['kept'][1]}</td><td>{escape(o.file.original_name)}</td></tr>"
+            for o in run.outputs.select_related("file", "source").order_by("source__original_name")
+            for rec in [run.input_info.get(str(o.source_id)) or {}]
+        )
+        html = (
+            f"<p><strong>Remove the slices less than {distance_um:g} µm above the substrate</strong> (analysis run #{run.pk})</p>"
+            "<p>Starting from the files without the substrate slices, the slices closer than "
+            f"{distance_um:g} µm to the first substrate slice were removed (height = slices × z-step). "
+            "The kept slices were saved as new TIFF files; the earlier files are kept.</p>"
+            "<table><thead><tr><th>From</th><th>Substrate / total</th><th>Z-step</th><th>Removed</th><th>Kept</th>"
+            f"<th>New file</th></tr></thead><tbody>{rows}</tbody></table>"
+            f"<p><em>Software: {escape(', '.join(f'{k} {v}' for k, v in run.software.items()))}</em></p>"
+        )
+        entry = Entry.objects.create(experiment=experiment, entry_type=Entry.EntryType.PROTOCOL, content=sanitize(html),
+                                     author=user, occurred_at=run.started_at)
+        Attachment.objects.filter(pk__in=run.outputs.values("file_id")).update(entry=entry)
+        run.entry = entry
+        run.save(update_fields=["entry"])
+    return run

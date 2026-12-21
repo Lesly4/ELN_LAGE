@@ -20,6 +20,7 @@ class AnalysisRun(models.Model):
     class Workflow(models.TextChoices):
         ND2_TO_TIFF = "nd2_to_tiff", "Convert Nikon .nd2 to TIFF"
         REMOVE_SUBSTRATE = "remove_substrate", "Remove substrate slices"
+        REMOVE_NEAR_SUBSTRATE = "remove_near_substrate", "Remove slices close to the substrate"
 
     class Status(models.TextChoices):
         SUCCESS = "success", "Finished"
@@ -72,6 +73,7 @@ class AnalysisOutput(models.Model):
         MULTIPAGE = "multipage", "All channels (multipage TIFF)"
         CHANNEL = "channel", "One channel (mono TIFF)"
         SUBSTACK = "substack", "Slices above the substrate"
+        ABOVE = "above", "Slices far enough above the substrate"
 
     run = models.ForeignKey(AnalysisRun, on_delete=models.CASCADE, related_name="outputs")
     file = models.ForeignKey("experiments.Attachment", on_delete=models.CASCADE, related_name="produced_by")

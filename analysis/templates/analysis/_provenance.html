@@ -13,15 +13,20 @@ Context: f (Attachment, with f.made_by = AnalysisRun or None), experiment.
   <div class="mt-1"><a href="{{ f.experiment.get_absolute_url }}?view={{ f.pk }}&amp;info=1#analysis">Full record in its experiment</a></div>
   {% else %}
   {% with run=f.made_by %}
-  {% if run and run.workflow == "remove_substrate" %}
+  {% if run and run.workflow == "remove_substrate" or run and run.workflow == "remove_near_substrate" %}
   <div class="prov-section"><i class="bi bi-scissors me-1"></i>Made by analysis run #{{ run.pk }} ({{ run.get_workflow_display }})</div>
   <div class="text-muted">{{ run.started_at|date:"Y-m-d H:i" }} · {{ run.started_by }}{% if run.duration_seconds is not None %} · {{ run.duration_seconds|floatformat:1 }} s{% endif %}</div>
   {% for a, info in run.input_rows %}{% if a.pk == f.produced_by.first.source_id %}
   <div class="prov-input">
     <div><i class="bi bi-file-earmark-image me-1"></i>From <a href="{% url 'experiments:attachment_download' experiment.pk a.pk %}">{{ a.original_name }}</a> <span class="text-muted">{{ a.size|filesizeformat }}</span></div>
     <div class="text-muted">
+      {% if run.workflow == "remove_near_substrate" %}
+      Substrate starts at slice {{ info.substrate_start }} · kept: at least {{ info.distance_um }} µm above it
+      <br>Kept slices {{ info.kept.0 }}–{{ info.kept.1 }} · removed {% if info.removed %}{{ info.removed.0 }}–{{ info.removed.1 }}{% else %}none{% endif %}
+      {% else %}
       Substrate {{ info.removed.0 }}/{{ info.total_slices }} (marked on {{ info.marked_on }})
       <br>Kept slices {{ info.kept.0 }}–{{ info.kept.1 }} · removed {{ info.removed.0 }}–{{ info.removed.1 }}
+      {% endif %}
       {% if info.pixel_size_um %}<br>Pixel: {{ info.pixel_size_um.0|stringformat:"r" }} µm{% if info.pixel_size_um.2 %} · z-step {{ info.pixel_size_um.2|stringformat:"r" }} µm{% endif %}{% endif %}
       <br>SHA-256 <code title="{{ a.sha256 }}">{{ a.sha256|slice:":12" }}…</code>
     </div>

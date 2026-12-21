@@ -27,8 +27,8 @@ from projects.permissions import ExperimentAccessMixin, Role, has_role, visible
 from . import tiffview
 from .forms import Nd2ToTiffForm, ViewerUploadForm
 from .models import AnalysisOutput, AnalysisRun, SubstrateMark
-from .services import (FIXED_LABELS, FIXED_SETTINGS, exact_calibration, run_nd2_to_tiff, run_remove_substrate,
-                       image_files, substrate_siblings)
+from .services import (FIXED_LABELS, FIXED_SETTINGS, exact_calibration, image_files, near_substrate_plan,
+                       run_nd2_to_tiff, run_remove_near_substrate, run_remove_substrate, substrate_siblings)
 
 TOOLS = ("convert", "viewer", "substrate", "trim")  # "trim" = old link, opens "substrate"  # the cards of the Analysis tab
 
@@ -91,7 +91,7 @@ def tab_context(request, experiment):
     if tool == "trim":  # step 3 used to be its own card: it is now part ② of the substrate tool
         tool = "substrate"
     stack_files = [f for f in files if f.is_tiff and not (
-        f.made_by and f.made_by.workflow == AnalysisRun.Workflow.REMOVE_SUBSTRATE)]  # trimmed files are not marked again
+        f.made_by and f.made_by.workflow != AnalysisRun.Workflow.ND2_TO_TIFF)]  # trimmed files are not marked again
     status = substrate_status(experiment, stack_files)
     marked_ids = set(experiment.substrate_marks.values_list("file_id", flat=True))
     for f in stack_files:
@@ -177,6 +177,39 @@ def substrate_state(experiment, attachment):
         "made": [view(o) for o in current],
         "download_all": reverse("analysis:substrate_zip", args=[experiment.pk, attachment.pk]) if len(current) > 1 else "",
         "older": bool(made) and not current,  # trimmed with an earlier mark
+        "near": near_state(experiment, attachment, use, current, view),
+    }
+
+
+NEAR_DEFAULT_UM = 5.0  # protocol step 4: TNTs are counted at least 5 µm above the glass
+
+
+def near_state(experiment, attachment, mark, step3, view):
+    """Part ③: remove the slices less than N µm above the glass, from the step 3 files."""
+    if not mark or not step3:
+        return {"ready": False}
+    z_step = None
+    try:
+        info = tiffview.describe(step3[0].file.file.path)
+        exact_calibration(info, step3[0].file)
+        z_step = info.get("z_step_um")
+    except Exception:
+        pass
+    made = list(AnalysisOutput.objects.filter(source__in=[o.file for o in step3], kind=AnalysisOutput.Kind.ABOVE,
+                                              file__is_deleted=False, run__status=AnalysisRun.Status.SUCCESS)
+                .select_related("file", "source", "run").order_by("-run__started_at", "file__original_name"))
+    latest = [o for o in made if o.run_id == made[0].run_id] if made else []
+    plan = None
+    if z_step:
+        last, n = near_substrate_plan(mark.substrate_start, z_step, NEAR_DEFAULT_UM)
+        plan = {"last_kept": last, "removed": n}
+    return {
+        "ready": True, "z_step_um": z_step, "start": mark.substrate_start, "default_um": NEAR_DEFAULT_UM, "plan": plan,
+        "done": bool(latest),
+        "distance_um": latest[0].run.parameters.get("distance_um") if latest else None,
+        "made": [view(o) for o in latest],
+        "download_all": reverse("analysis:substrate_zip", args=[experiment.pk, attachment.pk]) + "?step=4"
+        if len(latest) > 1 else "",
     }
 
 
@@ -624,6 +657,13 @@ class SubstrateStateView(TiffMixin, View):
         return JsonResponse(substrate_state(attachment.experiment, attachment))
 
 
+def made_last(made):
+    """Last kept slice, read from a new file name such as ..._z1-16.tif."""
+    import re
+    found = re.search(r"_z1-(\d+)", made[0]["name"])
+    return found.group(1) if found else "N"
+
+
 class SubstrateZipView(TiffMixin, View):
     """GET: the new TIFFs of one image (made with its current mark) in one .zip file.
 
@@ -640,9 +680,11 @@ class SubstrateZipView(TiffMixin, View):
 
         attachment = self.tiff(pk, file_pk)
         state = substrate_state(attachment.experiment, attachment)
-        if not state["made"]:
+        step4 = request.GET.get("step") == "4"
+        made = state["near"].get("made", []) if step4 else state["made"]
+        if not made:
             raise Http404("No new files for this image yet.")
-        ids = [int(item["download"].rstrip("/").rsplit("/", 1)[1]) for item in state["made"]]
+        ids = [int(item["download"].rstrip("/").rsplit("/", 1)[1]) for item in made]
         files = Attachment.objects.active().filter(pk__in=ids, experiment_id=pk)
         archive = tempfile.TemporaryFile()
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_STORED, allowZip64=True) as zf:
@@ -650,5 +692,41 @@ class SubstrateZipView(TiffMixin, View):
                 zf.write(f.file.path, arcname=f.original_name)
         archive.seek(0)
         keep = state["mark"]["kept"].replace("–", "-")
+        if step4:
+            near = state["near"]
+            keep = f"1-{made_last(made)}_above{near['distance_um']:g}um"
         name = f"{Path(attachment.original_name).stem}_slices_{keep}.zip"
         return FileResponse(archive, as_attachment=True, filename=name, content_type="application/zip")
+
+
+class SubstrateNearView(LoginRequiredMixin, ExperimentAccessMixin, View):
+    """Step 4 of the TNT protocol (part ③ of the substrate tool): from the step 3 files,
+    remove the slices less than N µm above the glass. Answers JSON."""
+
+    required_role = Role.EDITOR
+
+    def post(self, request, pk):
+        experiment = get_object_or_404(Experiment, pk=pk)
+        file_id = request.POST.get("file", "")
+        attachment = get_object_or_404(Attachment.objects.active(), pk=file_id if file_id.isdigit() else 0,
+                                       experiment=experiment)
+        try:
+            distance = float(request.POST.get("distance", NEAR_DEFAULT_UM))
+        except ValueError:
+            distance = -1
+        if not 0 < distance <= 1000:
+            return JsonResponse({"ok": False, "message": "The distance must be a number of µm above 0."}, status=400)
+        state = substrate_state(experiment, attachment)
+        if not state["mark"] or not state["done"]:
+            return JsonResponse({"ok": False, "message": "Do ② first (remove the substrate slices)."}, status=400)
+        mark = SubstrateMark.objects.get(pk=state["mark"]["id"])
+        ids = [int(item["download"].rstrip("/").rsplit("/", 1)[1]) for item in state["made"]]
+        sources = list(Attachment.objects.active().filter(pk__in=ids).order_by("original_name"))
+        run = run_remove_near_substrate(experiment, request.user, mark, sources, distance,
+                                        add_entry=request.POST.get("add_entry") == "on")
+        ok = run.status == AnalysisRun.Status.SUCCESS
+        n = run.outputs.count()
+        text = (f"{n} new TIFF file{'s' if n != 1 else ''} saved (the earlier files are unchanged)."
+                if ok else f"Nothing was saved. {failure_reason(run)}")
+        return JsonResponse({"ok": ok, "message": text, "run": run.pk, "state": substrate_state(experiment, attachment)},
+                            status=200 if ok else 400)

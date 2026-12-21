@@ -85,17 +85,23 @@
         btn.querySelector("span").textContent = m && state.can_trim
           ? (state.done ? `Create again (slices ${m.kept})` : `Create new TIFFs (slices ${m.kept})`) : "Create new TIFFs";
       }
+      renderNear();
+      const files = (list, zip) => list.map((f) => `<div class="sub-made"><a href="${f.url}" title="Open in the image viewer"><i class="bi bi-eye"></i> ${escapeHtml(f.name)}</a>`
+          + `<a class="sub-dl" href="${f.download}" download title="Download this file (${fileSize(f.size)})"><i class="bi bi-download"></i></a></div>`).join("")
+        + (zip ? `<a class="btn btn-sm btn-outline-light w-100 mt-1 mb-2" href="${zip}" download><i class="bi bi-file-earmark-zip"></i> Download all (${list.length} files, .zip)</a>` : "");
       const result = $(".sub-result");
+      let html = "";
       if (state?.done) {
-        result.innerHTML = `<span class="sub-chip sub-chip-done"><i class="bi bi-check-lg"></i> ${state.made.length} new file${state.made.length > 1 ? "s" : ""}</span>`
-          + state.made.map((f) => `<div class="sub-made"><a href="${f.url}" title="Open in the image viewer"><i class="bi bi-eye"></i> ${escapeHtml(f.name)}</a>`
-            + `<a class="sub-dl" href="${f.download}" download title="Download this file (${fileSize(f.size)})"><i class="bi bi-download"></i></a></div>`).join("")
-          + (state.download_all ? `<a class="btn btn-sm btn-outline-light w-100 mt-2" href="${state.download_all}" download><i class="bi bi-file-earmark-zip"></i> Download all (${state.made.length} files, .zip)</a>` : "");
+        html += `<div class="sub-result-head"><span class="sub-n sub-n-2">2</span> Without the glass · slices ${escapeHtml(m.kept)}</div>` + files(state.made, state.download_all);
       } else if (state?.older) {
-        result.innerHTML = `<span class="sub-chip sub-chip-todo">to do again</span> <span class="sub-hint">The mark changed after the last run.</span>`;
-      } else {
-        result.innerHTML = `<span class="sub-hint">Not done yet for this image.</span>`;
+        html += `<span class="sub-chip sub-chip-todo">② to do again</span> <span class="sub-hint">The mark changed after the last run.</span>`;
       }
+      const near = state?.near || {};
+      if (near.done) {
+        const last = /_z1-(\d+)/.exec(near.made[0].name);
+        html += `<div class="sub-result-head"><span class="sub-n sub-n-3">3</span> ≥ ${near.distance_um} µm above the glass${last ? ` · slices 1–${last[1]}` : ""}</div>` + files(near.made, near.download_all);
+      }
+      result.innerHTML = html || `<span class="sub-hint">Not done yet for this image.</span>`;
       // badge of this image in the "Choose" picker
       const tile = document.querySelector(`.sub-pick-tile[data-sub-file="${current?.dataset.id}"]`);
       if (tile) {
@@ -109,6 +115,48 @@
       }
     }
     const fileSize = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1e3)} kB`);
+    // Part ③: slices less than N µm above the first substrate slice (heights = slices × z-step).
+    const nearUm = $(".sub-near-um"), nearBtn = $(".sub-near-btn");
+    function nearPlan(distance) {
+      const near = state?.near;
+      if (!near?.ready || !near.z_step_um || !(distance > 0)) return null;
+      const steps = Math.ceil(distance / near.z_step_um - 1e-6);  // same rule as near_substrate_plan()
+      const last = near.start - steps;
+      return { last, removed: near.start - 1 - last };
+    }
+    function renderNear() {
+      const near = state?.near || {}, box = $(".sub-near-plan");
+      const distance = nearUm ? parseFloat(nearUm.value) : near.default_um;
+      const plan = nearPlan(distance);
+      if (!near.ready) box.innerHTML = `<span class="sub-hint">Do ② first.</span>`;
+      else if (!near.z_step_um) box.innerHTML = `<span class="text-danger">The z-step of this stack is unknown, so µm cannot be turned into slices.</span>`;
+      else if (plan.last < 1) box.innerHTML = `<span class="text-danger">Nothing would be left at ${distance} µm.</span>`;
+      else box.innerHTML = `<div class="sub-kv"><span>Z-step</span><b>${near.z_step_um} µm</b>`
+        + `<span>Remove</span><b>${plan.removed ? `slices ${plan.last + 1}–${near.start - 1} (${plan.removed})` : "none"}</b>`
+        + `<span>Keep</span><b>slices 1–${plan.last}</b></div>`;
+      if (nearBtn) {
+        const ok = !!(near.ready && plan && plan.last >= 1);
+        nearBtn.disabled = !ok;
+        nearBtn.querySelector("span").textContent = ok ? `${near.done ? "Create again" : "Create new TIFFs"} (slices 1–${plan.last})` : "Create new TIFFs";
+      }
+    }
+    if (nearUm) nearUm.addEventListener("input", renderNear);
+    if (nearBtn) nearBtn.addEventListener("click", async () => {
+      nearBtn.disabled = true;
+      status.textContent = "Creating the new TIFF files…";
+      const body = new URLSearchParams({ csrfmiddlewaretoken: csrf, file: current.dataset.id, distance: nearUm.value });
+      if ($("#sub-near-entry").checked) body.append("add_entry", "on");
+      try {
+        const r = await fetch(root.dataset.near, { method: "POST", body, credentials: "same-origin",
+          headers: { "X-CSRFToken": csrf, Accept: "application/json" } });
+        const answer = await r.json();
+        if (answer.state) state = answer.state;
+        status.textContent = answer.message || "";
+        status.classList.toggle("text-danger", !answer.ok);
+        status.classList.toggle("sub-status-ok", !!answer.ok);
+      } catch (err) { status.textContent = "Unexpected answer from the server."; }
+      render();
+    });
     const escapeHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
     function buildChannels() {

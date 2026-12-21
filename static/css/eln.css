@@ -731,6 +731,12 @@ button.tool-card:hover, button.tool-card:focus-visible { box-shadow: 0 6px 18px 
   font-size: .7rem; font-weight: 700; letter-spacing: 0; }
 .sub-n-1 { background: #c98a1b; }
 .sub-n-2 { background: #b5532d; }
+.sub-n-3 { background: #8a4fd0; }
+.sub-near-btn { background: #8a4fd0; color: #fff; margin-top: .45rem; }
+.sub-near-btn:hover { background: #9a62dc; color: #fff; }
+.sub-near-btn:disabled { background: #2e2440; color: #9a8fb0; border-color: transparent; }
+.sub-near-row .form-control { width: 5rem; flex: none; background: #0b1420; color: #fff; border-color: #33475f; }
+.sub-result-head { display: flex; align-items: center; gap: .4rem; color: #c9d6e3; font-weight: 600; margin: .2rem 0 .3rem; font-size: .8rem; }
 .sub-big-row { display: flex; align-items: center; gap: .6rem; margin-bottom: .5rem; }
 .sub-big { font-size: 1.6rem; font-weight: 700; color: #f0b429; line-height: 1; min-width: 2ch; }
 .sub-saved { margin-top: .45rem; color: #c9d6e3; }
@@ -767,3 +773,4 @@ button.tool-card:hover, button.tool-card:focus-visible { box-shadow: 0 6px 18px 
 .exp-main { min-width: 0; }
 @media (min-width: 1200px) { .exp-layout { grid-template-columns: minmax(0, 1fr) 18rem; } }
 @media (min-width: 1800px) { .exp-layout { grid-template-columns: minmax(0, 1fr) 20rem; } }
+.sub-box h4 .sub-unit { text-transform: none; }  /* "µm" must not become "MM" */

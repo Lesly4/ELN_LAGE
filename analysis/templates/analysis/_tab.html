@@ -26,7 +26,7 @@ viewer_files (each with .made_by run or None), other_images [(experiment, files)
     <button type="button" class="tool-card" data-open-tool="substrate">
       <span class="tool-icon tool-icon-substrate"><i class="bi bi-layers-half"></i></span>
       <span class="tool-title">Substrate: mark and remove</span>
-      <span class="tool-text">Steps 2 and 3 for TNTs: in the side views, mark the slice where the glass starts, then save new TIFFs (all channels) that keep only the slices above it. The originals stay as they are.</span>
+      <span class="tool-text">Steps 2 to 4 for TNTs: mark the slice where the glass starts, remove the glass slices, then remove the first 5 µm above it. Each step saves new TIFFs (all channels); the originals stay as they are.</span>
       <span class="tool-count">{{ substrate_marks|length }} image{{ substrate_marks|length|pluralize }} marked · {{ trimmed_count }} done</span>
     </button>
     <div class="tool-card tool-card-soon" aria-disabled="true">
@@ -292,7 +292,8 @@ viewer_files (each with .made_by run or None), other_images [(experiment, files)
   {% comment %}
   ================= Tool: substrate, mark and remove (TNT workflow, steps 2 and 3) =================
      One image at a time. Left: the four views. Right: one panel, read from top to bottom in the
-     order of the work: image, display, ① mark, ② remove, result. substrate.js fills it.
+     order of the work: image, display, ① mark, ② remove the glass, ③ remove the first µm above it,
+     result. substrate.js fills it.
   {% endcomment %}
   <section class="tool-panel" data-tool-panel="substrate" hidden>
     <div class="tool-panel-header">
@@ -304,6 +305,7 @@ viewer_files (each with .made_by run or None), other_images [(experiment, files)
     <div class="sub-tool" data-substrate data-can-edit="{{ can_edit|yesno:'1,' }}" data-first="{{ sub_first.pk|default:'' }}"
          data-save="{% url 'analysis:substrate_save' experiment.pk %}"
          data-remove="{% url 'analysis:substrate_remove' experiment.pk %}"
+         data-near="{% url 'analysis:substrate_near' experiment.pk %}"
          data-info="{% url 'analysis:tiff_info' experiment.pk 0 %}"
          data-side="{% url 'analysis:tiff_side' experiment.pk 0 %}"
          data-zprofile="{% url 'analysis:tiff_zprofile' experiment.pk 0 %}"
@@ -373,6 +375,18 @@ viewer_files (each with .made_by run or None), other_images [(experiment, files)
           <button type="button" class="btn btn-sm w-100 sub-remove-btn" disabled><i class="bi bi-scissors"></i> <span>Create new TIFFs</span></button>
           {% endif %}
           <div class="sub-hint mt-1">The original files are not changed.</div>
+        </section>
+        <section class="sub-box">
+          <h4><span class="sub-n sub-n-3">3</span> Remove the first <span class="sub-unit">µm</span> above the glass</h4>
+          <div class="sub-near-plan"></div>
+          {% if can_edit %}
+          <div class="sub-line sub-near-row"><label for="sub-near-um" title="Keep only the slices at least this far above the first substrate slice">Keep ≥</label>
+            <input type="number" class="form-control form-control-sm sub-near-um" id="sub-near-um" min="0.1" max="1000" step="0.5" value="5">
+            <span class="sub-hint">µm above the glass</span></div>
+          <div class="form-check"><input class="form-check-input" type="checkbox" id="sub-near-entry" checked><label class="form-check-label" for="sub-near-entry">Record in the notebook</label></div>
+          <button type="button" class="btn btn-sm w-100 sub-near-btn" disabled><i class="bi bi-scissors"></i> <span>Create new TIFFs</span></button>
+          {% endif %}
+          <div class="sub-hint mt-1">Starts from the files of ②, which are kept.</div>
         </section>
         <section class="sub-box sub-box-last">
           <h4><i class="bi bi-check2-circle"></i> Result</h4>

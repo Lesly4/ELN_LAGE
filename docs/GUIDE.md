@@ -1690,3 +1690,21 @@ The protocol ends with *Save As › Tiff in another folder*. The ELN already sav
 - **Download all (n files, .zip)** when there is more than one file.
 
 The zip is made by `SubstrateZipView` (`/<pk>/analysis/substrate/file/<id>/download.zip`) from the files made with the **current** mark. It is stored without compression (TIFF pixels hardly compress, so this is fast) and written to a temporary file, not to memory, so large stacks are fine. The file names inside are the TIFF names; the zip is named after the image and the kept slices, e.g. `…_C2-WGA_488_slices_1-12.zip`.
+
+## Step 56. Step 4 of the TNT workflow: remove the first 5 µm above the glass
+
+The protocol (step 4, "tolgo gli stacks sotto 5 µm") opens the WGA and DAPI files of step 3, counts the slices less than 5 µm above the substrate (with 0.5 µm slices: 9), deletes them starting from the substrate side, and saves a new TIFF in another folder. In the ELN this is part **③** of the substrate tool (Lesly chose it on a card, 2026-12-21).
+
+**The rule.** Heights are measured from the first substrate slice `s` (the mark): slice `k` is `(s − k) × z-step` µm above it. Slices **less** than the distance above it are removed; the slice exactly at the distance is kept. `near_substrate_plan(s, z_step, distance)` in `analysis/services.py`:
+- `steps = ceil(distance / z_step − 1e-6)`; last kept slice = `s − steps`; removed = slices `s − steps + 1 … s − 1`.
+- Example: `s = 26`, 0.5 µm, 5 µm → keep 1–16, remove 17–25 (9 slices, as in the protocol). With 0.3 µm: keep 1–9, remove 10–25 (16 slices).
+- The small tolerance (1e-6) absorbs float noise in the .nd2 z-step (0.49999999999 µm counts as 0.5).
+- The z-step is the exact one of the original .nd2 (Step 47). If it is unknown, the step refuses to run.
+
+**What it does.** `run_remove_near_substrate()` starts from the step 3 files made with the current mark (all channels), checks they have `s − 1` slices, and writes new TIFFs named `…_z1-16_above5um.tif` (output kind `above`, workflow `remove_near_substrate`, migration `analysis/0004`). All or nothing; the step 3 files and the originals are kept. Optional notebook entry with a table (from, substrate, z-step, removed, kept, new file).
+
+**In the panel.** Box ③ shows the z-step, which slices will go and which stay, and updates as you change the distance (5 µm by default). The **Result** box now has two groups, ② without the glass and ③ ≥ N µm above it, each with per-file downloads and **Download all (.zip)** (`?step=4` for the second zip).
+
+"Adjust brightness/contrast, do not press Apply" in the protocol only changes the display. That is how the ELN viewer and substrate views always work: contrast never changes the pixel values in the files.
+
+Small fix: box titles are written in capitals by CSS, which turned "µm" into "MM". The unit is now wrapped in `.sub-unit` (`text-transform: none`).
