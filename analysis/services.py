@@ -26,7 +26,20 @@ FIXED_SETTINGS = {
 }
 
 
+def unique_name(experiment, name):
+    """`name`, or `name_2`, `name_3`... if the experiment already has a file called so
+    (e.g. a step run twice), so that two different files never share one name."""
+    stem, suffix = Path(name).stem, Path(name).suffix
+    taken = set(Attachment.objects.filter(experiment=experiment, original_name__startswith=stem)
+                .values_list("original_name", flat=True))
+    candidate, k = name, 2
+    while candidate in taken:
+        candidate, k = f"{stem}_{k}{suffix}", k + 1
+    return candidate
+
+
 def _save_attachment(experiment, user, path, name, category, description):
+    name = unique_name(experiment, name)
     attachment = Attachment(experiment=experiment, category=category, description=description[:300], uploaded_by=user)
     with open(path, "rb") as handle:
         django_file = File(handle, name=name)

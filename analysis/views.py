@@ -159,6 +159,9 @@ def substrate_state(experiment, attachment):
     files = substrate_siblings(use) if use else image_files(attachment)
     made = made_from(files)
     current = [o for o in made if use and removed_from(o) == use.substrate_start]
+    # ② may have been run several times with the same mark: only the newest run counts
+    # (shown in Result and used by ③); the older files stay in the Files tab.
+    current = [o for o in current if o.run_id == current[0].run_id] if current else []
     view = lambda o: {"name": o.file.original_name, "url": tab_url(experiment, view=o.file.pk), "size": o.file.size,
                       "download": reverse("experiments:attachment_download", args=[experiment.pk, o.file.pk])}
     return {

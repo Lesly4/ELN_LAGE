@@ -1750,3 +1750,11 @@ Lesly saw "Keep slices 1–24 / Remove 25–29" while ① showed slice 18, and t
 - If s is not the saved mark, ② says so, and its button saves the mark s/N first, then removes.
 - ③ shows its plan from the same s. It can only run on the files made by ② for that same s, so its button waits with "Do ② with slice s first".
 - `chosenStart()`, `savedStart()` and `renderPlan()` in static/js/substrate.js; `draw()` calls `renderPlan()` on every slice change. The server still works from the saved mark, so the numbers sent and shown always match.
+
+## Step 62. No two new files with the same name
+
+Lesly saw three files called `huh7_ctrl_7h_WGA002_z1-24.tif` in Result. They were not three channels: ② had been run three times with the same mark, and Result listed the files of every run with that mark. ③ then used all of them as its sources.
+
+- Result (and ③) now use only the **newest** run of ② for the mark. Older files stay in the Files tab.
+- `unique_name()` in analysis/services.py: every file saved by an analysis gets `_2`, `_3`... if the experiment already has a file with that name. So two different files never share a name.
+- Test: `test_running_step2_twice_gives_distinct_names_and_one_result`. 181 tests.

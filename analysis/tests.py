@@ -727,6 +727,23 @@ class RemoveSubstrateTests(SubstrateFixture):
         self.assertContains(page, "Kept slices 1–3")
         self.assertEqual(len(page.context["stack_files"]), 3)
 
+    def test_running_step2_twice_gives_distinct_names_and_one_result(self):
+        """Lesly (2026-12-21): three files with the same name in Result. A second run must not
+        reuse a name, and Result (and step ③) must use only the newest run."""
+        self.client.post(self.url, {"marks": [self.mark.pk], "include_siblings": "on"})
+        self.client.post(self.url, {"marks": [self.mark.pk], "include_siblings": "on"})
+        names = list(Attachment.objects.filter(original_name__contains="_z1-3").values_list("original_name", flat=True))
+        self.assertEqual(len(names), 6)
+        self.assertEqual(len(set(names)), 6)
+        self.assertIn("ctrl_C2-WGA_488_z1-3_2.tif", names)
+        state = self.client.get(reverse("analysis:substrate_state", args=[self.experiment.pk, self.wga.pk])).json()
+        made = sorted(f["name"] for f in state["made"])
+        self.assertEqual(made, ["ctrl_C1-DAPI_z1-3_2.tif", "ctrl_C2-WGA_488_z1-3_2.tif", "ctrl_z1-3_2.tif"])
+        near = reverse("analysis:substrate_near", args=[self.experiment.pk])
+        answer = self.client.post(near, {"file": self.wga.pk, "slices": 1}).json()
+        self.assertTrue(answer["ok"], answer)
+        self.assertEqual(len(answer["state"]["near"]["made"]), 3)
+
     def test_only_the_marked_file_when_asked(self):
         self.client.post(self.url, {"marks": [self.mark.pk]})
         run = AnalysisRun.objects.get(workflow="remove_substrate")
