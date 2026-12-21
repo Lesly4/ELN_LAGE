@@ -804,10 +804,12 @@ class NearSubstrateTests(SubstrateFixture):
 
     def test_plan_counts_slices_from_the_substrate(self):
         from .services import near_substrate_plan
-        self.assertEqual(near_substrate_plan(26, 0.5, 5), (16, 9))  # Lesly's protocol: 9 slices, keep 1-16
-        self.assertEqual(near_substrate_plan(26, 0.49999999999, 5), (16, 9))  # float noise in the .nd2 z-step
-        self.assertEqual(near_substrate_plan(26, 0.3, 5), (9, 16))  # 16 x 0.3 = 4.8 < 5, 17 x 0.3 = 5.1
-        self.assertEqual(near_substrate_plan(26, 1.0, 0.5), (25, 0))  # less than one step: nothing removed
+        # Lesly's rule (2026-12-21): the µm value is the thickness removed, n x z-step.
+        self.assertEqual(near_substrate_plan(26, 0.5, 5), (15, 10))  # 5 µm = 10 slices, keep 1-15
+        self.assertEqual(near_substrate_plan(26, 0.5, 2), (21, 4))  # 4 slices = 2 µm
+        self.assertEqual(near_substrate_plan(26, 0.49999999999, 5), (15, 10))  # float noise in the .nd2 z-step
+        self.assertEqual(near_substrate_plan(26, 0.3, 5), (8, 17))  # 16 x 0.3 = 4.8 < 5, so 17 slices (5.1 µm)
+        self.assertEqual(near_substrate_plan(26, 1.0, 0), (25, 0))  # nothing asked: nothing removed
 
     def test_step4_from_the_step3_files(self):
         near = reverse("analysis:substrate_near", args=[self.experiment.pk])
@@ -816,29 +818,49 @@ class NearSubstrateTests(SubstrateFixture):
         self.client.post(self.url, {"marks": [self.mark.pk], "include_siblings": "on"})
         state = self.client.get(reverse("analysis:substrate_state", args=[self.experiment.pk, self.wga.pk])).json()
         self.assertTrue(state["near"]["ready"])
-        self.assertEqual(state["near"]["plan"], {"last_kept": -6, "removed": 9})  # 5 µm is more than this tiny stack
+        self.assertEqual(state["near"]["plan"], {"last_kept": -7, "removed": 10})  # 5 µm is more than this tiny stack
         bad = self.client.post(near, {"file": self.wga.pk, "distance": 5}).json()
         self.assertIn("Nothing would be left", bad["message"])
         self.assertFalse(AnalysisRun.objects.filter(workflow="remove_near_substrate", status="success").exists())
-        # 1 µm above slice 4 with z-step 0.5: slice 3 (0.5 µm) goes, slices 1-2 stay.
-        answer = self.client.post(near, {"file": self.wga.pk, "distance": 1, "add_entry": "on"}).json()
+        # 0.5 µm with z-step 0.5 = one slice: slice 3 goes, slices 1-2 stay.
+        answer = self.client.post(near, {"file": self.wga.pk, "distance": 0.5, "add_entry": "on"}).json()
         self.assertTrue(answer["ok"], answer)
         run = AnalysisRun.objects.get(workflow="remove_near_substrate", status="success")
         names = sorted(o.file.original_name for o in run.outputs.all())
-        self.assertEqual(names, ["ctrl_C1-DAPI_z1-2_above1um.tif", "ctrl_C2-WGA_488_z1-2_above1um.tif", "ctrl_z1-2_above1um.tif"])
-        out = Attachment.objects.get(original_name="ctrl_C2-WGA_488_z1-2_above1um.tif")
+        self.assertEqual(names, ["ctrl_C1-DAPI_z1-2_minus0.5um.tif", "ctrl_C2-WGA_488_z1-2_minus0.5um.tif", "ctrl_z1-2_minus0.5um.tif"])
+        out = Attachment.objects.get(original_name="ctrl_C2-WGA_488_z1-2_minus0.5um.tif")
         self.assertTrue(np.array_equal(tifffile.imread(out.file.path), self.image.array[:2, 1]))
         from . import tiffview
         info = tiffview.describe(out.file.path)
         self.assertEqual((info["z"], info["pixel_size_um"], info["z_step_um"]), (2, 0.10359907150268555, 0.49999999999))
         self.assertIn("<td>3–3</td><td>1–2</td>", run.entry.content)
+        self.assertEqual(run.parameters["chosen_by"], "distance")
         near_state = answer["state"]["near"]
         self.assertTrue(near_state["done"])
-        self.assertEqual(near_state["distance_um"], 1.0)
+        self.assertAlmostEqual(near_state["thickness_um"], 0.5, places=6)
+        self.assertAlmostEqual(run.parameters["first_kept_height_um"], 1.0, places=6)
         # Download all step 4 files in one zip.
         response = self.client.get(near_state["download_all"])
-        self.assertIn("slices_1-2_above1um.zip", response["Content-Disposition"])
+        self.assertIn("slices_1-2_minus0.5um.zip", response["Content-Disposition"])
         # The step 3 files are still there.
         self.assertEqual(Attachment.objects.filter(original_name__endswith="_z1-3.tif").count(), 3)
         origin = self.client.get(reverse("analysis:tiff_info", args=[self.experiment.pk, out.pk])).json()["origin"]
         self.assertEqual(origin["workflow"], "Remove slices close to the substrate")
+
+
+    def test_step4_by_number_of_slices(self):
+        """Lesly (2026-12-21): the experimentalist chooses how many slices to remove (9 was only an example)."""
+        near = reverse("analysis:substrate_near", args=[self.experiment.pk])
+        self.client.post(self.url, {"marks": [self.mark.pk], "include_siblings": "on"})
+        too_many = self.client.post(near, {"file": self.wga.pk, "slices": 3}).json()  # step 3 files have 3 slices
+        self.assertIn("Cannot remove 3 slices", too_many["message"])
+        answer = self.client.post(near, {"file": self.wga.pk, "slices": 2, "add_entry": "on"}).json()
+        self.assertTrue(answer["ok"], answer)
+        run = AnalysisRun.objects.get(workflow="remove_near_substrate", status="success")
+        self.assertEqual((run.parameters["chosen_by"], run.parameters["n_slices"]), ("slices", 2))
+        self.assertAlmostEqual(run.parameters["thickness_um"], 1.0, places=6)  # 2 slices x 0.5 µm removed
+        self.assertAlmostEqual(run.parameters["first_kept_height_um"], 1.5, places=6)  # 3 x 0.5 µm above the glass
+        out = Attachment.objects.get(original_name="ctrl_C2-WGA_488_z1-1_minus1um.tif")
+        self.assertTrue(np.array_equal(tifffile.imread(out.file.path).squeeze(), self.image.array[0, 1]))
+        self.assertEqual(answer["state"]["near"]["n_slices"], 2)
+        self.assertIn("the 2 slices right above the glass were removed", run.entry.content)

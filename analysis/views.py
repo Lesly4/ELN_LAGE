@@ -184,8 +184,14 @@ def substrate_state(experiment, attachment):
 NEAR_DEFAULT_UM = 5.0  # protocol step 4: TNTs are counted at least 5 µm above the glass
 
 
+def removed_count(output):
+    """How many slices a step 4 run removed for this file (0 if none)."""
+    removed = (output.run.input_info.get(str(output.source_id)) or {}).get("removed") or []
+    return removed[1] - removed[0] + 1 if len(removed) == 2 else 0
+
+
 def near_state(experiment, attachment, mark, step3, view):
-    """Part ③: remove the slices less than N µm above the glass, from the step 3 files."""
+    """Part ③: remove n slices (n x z-step µm of stack) right above the glass, from the step 3 files."""
     if not mark or not step3:
         return {"ready": False}
     z_step = None
@@ -199,6 +205,7 @@ def near_state(experiment, attachment, mark, step3, view):
                                               file__is_deleted=False, run__status=AnalysisRun.Status.SUCCESS)
                 .select_related("file", "source", "run").order_by("-run__started_at", "file__original_name"))
     latest = [o for o in made if o.run_id == made[0].run_id] if made else []
+    n_done = removed_count(latest[0]) if latest else None
     plan = None
     if z_step:
         last, n = near_substrate_plan(mark.substrate_start, z_step, NEAR_DEFAULT_UM)
@@ -206,7 +213,9 @@ def near_state(experiment, attachment, mark, step3, view):
     return {
         "ready": True, "z_step_um": z_step, "start": mark.substrate_start, "default_um": NEAR_DEFAULT_UM, "plan": plan,
         "done": bool(latest),
-        "distance_um": latest[0].run.parameters.get("distance_um") if latest else None,
+        "n_slices": n_done,
+        # thickness really removed, n x z-step (also for runs made before 2026-12-21, which stored a height)
+        "thickness_um": n_done * z_step if latest and z_step else None,
         "made": [view(o) for o in latest],
         "download_all": reverse("analysis:substrate_zip", args=[experiment.pk, attachment.pk]) + "?step=4"
         if len(latest) > 1 else "",
@@ -694,14 +703,14 @@ class SubstrateZipView(TiffMixin, View):
         keep = state["mark"]["kept"].replace("–", "-")
         if step4:
             near = state["near"]
-            keep = f"1-{made_last(made)}_above{near['distance_um']:g}um"
+            keep = f"1-{made_last(made)}" + (f"_minus{near['thickness_um']:g}um" if near.get("thickness_um") else "")
         name = f"{Path(attachment.original_name).stem}_slices_{keep}.zip"
         return FileResponse(archive, as_attachment=True, filename=name, content_type="application/zip")
 
 
 class SubstrateNearView(LoginRequiredMixin, ExperimentAccessMixin, View):
     """Step 4 of the TNT protocol (part ③ of the substrate tool): from the step 3 files,
-    remove the slices less than N µm above the glass. Answers JSON."""
+    remove n slices (or a thickness in µm, n = thickness / z-step) right above the glass. Answers JSON."""
 
     required_role = Role.EDITOR
 
@@ -710,19 +719,28 @@ class SubstrateNearView(LoginRequiredMixin, ExperimentAccessMixin, View):
         file_id = request.POST.get("file", "")
         attachment = get_object_or_404(Attachment.objects.active(), pk=file_id if file_id.isdigit() else 0,
                                        experiment=experiment)
-        try:
-            distance = float(request.POST.get("distance", NEAR_DEFAULT_UM))
-        except ValueError:
-            distance = -1
-        if not 0 < distance <= 1000:
-            return JsonResponse({"ok": False, "message": "The distance must be a number of µm above 0."}, status=400)
+        # The experimentalist chooses a number of slices (sent by the panel) or a thickness in µm (POST "distance").
+        slices = request.POST.get("slices", "").strip()
+        distance = None
+        if slices:
+            if not slices.isdigit():
+                return JsonResponse({"ok": False, "message": "The number of slices must be a whole number (0 or more)."}, status=400)
+            slices = int(slices)
+        else:
+            slices = None
+            try:
+                distance = float(request.POST.get("distance", NEAR_DEFAULT_UM))
+            except ValueError:
+                distance = -1
+            if not 0 < distance <= 1000:
+                return JsonResponse({"ok": False, "message": "The thickness must be a number of µm above 0."}, status=400)
         state = substrate_state(experiment, attachment)
         if not state["mark"] or not state["done"]:
             return JsonResponse({"ok": False, "message": "Do ② first (remove the substrate slices)."}, status=400)
         mark = SubstrateMark.objects.get(pk=state["mark"]["id"])
         ids = [int(item["download"].rstrip("/").rsplit("/", 1)[1]) for item in state["made"]]
         sources = list(Attachment.objects.active().filter(pk__in=ids).order_by("original_name"))
-        run = run_remove_near_substrate(experiment, request.user, mark, sources, distance,
+        run = run_remove_near_substrate(experiment, request.user, mark, sources, distance_um=distance, n_slices=slices,
                                         add_entry=request.POST.get("add_entry") == "on")
         ok = run.status == AnalysisRun.Status.SUCCESS
         n = run.outputs.count()

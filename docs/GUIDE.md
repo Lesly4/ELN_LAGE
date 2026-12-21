@@ -1716,3 +1716,28 @@ With step 4 the right-hand panel became too long, and the space under the four v
 - **Right panel:** only the work, from top to bottom: Image (Choose / Upload), ① Mark, ② Remove the glass, ③ Remove the first µm above it, then the shared options (all channels, record each step in the notebook) and the status line.
 - The two "Record in the notebook" boxes became one (`#sub-entry`), used by ② and ③.
 - Only the layout changed (template, CSS, a few selectors in `substrate.js`); the server is the same.
+
+## Step 58. Clearer button names in the substrate tool
+
+Lesly found "Create again (slices 1–12)" unclear, and the slice numbers misleading on a button: they depend on the mark each experimentalist chooses. Buttons ② and ③ now say **Remove and save new TIFFs**, or **Save new TIFFs again** once the step is done for this mark (a second set of files is saved; the earlier ones are kept). A tooltip explains each case. The slices that will be kept and removed are still shown just above each button, computed from the mark (and the distance for ③).
+
+## Step 59. Step ③: choose the number of slices, and buttons named after their step
+
+Lesly: the 9 slices of the protocol were only an example; the experimentalist must be able to choose how many slices near the glass to remove. Box ③ ("Remove the slices near the glass") now has two linked fields:
+- **Remove [n] slices above the glass**: what is sent to the server (`slices=n`).
+- **or below [d] µm from the glass**: typing a distance fills in the number of slices with the rule of Step 56; typing a number of slices shows the matching distance, `(n + 1) × z-step` (the height of the first kept slice).
+- At least one slice must stay; the panel says so and turns the button off otherwise.
+
+The server (`run_remove_near_substrate(..., n_slices=n)`) records how the choice was made (`chosen_by`: slices or distance), the number of slices and the matching distance. File names stay like `…_z1-8_above2.5um.tif`.
+
+Buttons now say what they do, with no "again" and no slice numbers: **Remove the substrate slices** (②) and **Remove the slices near the glass** (③). Clicking again after a step is done saves another set of files (the tooltip says so); the earlier files are kept.
+
+## Step 60. Step ③: the µm value is the thickness removed
+
+Lesly noticed that 4 slices showed 2.5 µm although one slice is 0.5 µm thick. The old field showed the height of the first kept slice above the first substrate slice ((n + 1) × z-step), which is confusing. Lesly chose the other reading: **the µm value is the thickness of stack removed, n × z-step**.
+
+- 4 slices of 0.5 µm = 2 µm; typing 5 µm gives 10 slices (n = ceil(thickness / z-step), with a 1e-6 tolerance for z-steps like 0.49999999999).
+- The protocol's "remove the stacks under 5 µm" therefore now removes 10 slices with a 0.5 µm step (before: 9). This is Lesly's decision.
+- The panel still shows, as information only, **First kept slice: X µm above the glass** = (n + 1) × z-step.
+- `near_substrate_plan(start, z, thickness)` returns (start − 1 − n, n). The run records `thickness_um`, `first_kept_height_um`, `n_slices_removed` and, when a µm value was typed, `requested_um`.
+- New file names say what was cut off: `…_z1-8_minus2um.tif` (zip: `…_slices_1-8_minus2um.zip`). Files made before this change keep their `_above…um` names.

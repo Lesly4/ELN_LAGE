@@ -82,8 +82,11 @@
       else plan.innerHTML = `<div class="sub-kv"><span>Keep</span><b>slices ${m.kept}</b><span>Remove</span><b>slices ${m.removed}</b></div>`;
       if (btn) {
         btn.disabled = !(m && state.can_trim);
-        btn.querySelector("span").textContent = m && state.can_trim
-          ? (state.done ? `Create again (slices ${m.kept})` : `Create new TIFFs (slices ${m.kept})`) : "Create new TIFFs";
+        // Plain words, no slice numbers (they depend on the mark and are shown just above).
+        btn.querySelector("span").textContent = "Remove the substrate slices";
+        btn.title = state?.done
+          ? "Already done for this mark: clicking saves another set of new files (the existing ones are kept)."
+          : "Remove the substrate slices shown above and save the rest as new TIFF files.";
       }
       renderNear();
       const files = (list, zip) => list.map((f) => `<div class="sub-made"><a href="${f.url}" title="Open in the image viewer"><i class="bi bi-eye"></i> ${escapeHtml(f.name)}</a>`
@@ -99,7 +102,7 @@
       const near = state?.near || {};
       if (near.done) {
         const last = /_z1-(\d+)/.exec(near.made[0].name);
-        html += `<div class="sub-result-col"><div class="sub-result-head"><span class="sub-n sub-n-3">3</span> ≥ ${near.distance_um} µm above the glass${last ? ` · slices 1–${last[1]}` : ""}</div>` + files(near.made, near.download_all) + "</div>";
+        html += `<div class="sub-result-col"><div class="sub-result-head"><span class="sub-n sub-n-3">3</span> ${near.n_slices} slice${near.n_slices === 1 ? "" : "s"}${near.thickness_um ? ` (${fmt(near.thickness_um)} µm)` : ""} near the glass removed${last ? ` · slices 1–${last[1]}` : ""}</div>` + files(near.made, near.download_all) + "</div>";
       }
       result.innerHTML = html || `<span class="sub-hint">Nothing yet: save a mark (①), then create the new TIFFs (② and ③).</span>`;
       // badge of this image in the "Choose" picker
@@ -114,37 +117,56 @@
         }
       }
     }
+    const fmt = (v) => String(+v.toFixed(4));  // µm values without float noise (0.49999999999 x 4 -> "2")
     const fileSize = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1e3)} kB`);
-    // Part ③: slices less than N µm above the first substrate slice (heights = slices × z-step).
-    const nearUm = $(".sub-near-um"), nearBtn = $(".sub-near-btn");
-    function nearPlan(distance) {
+    // Part ③: remove the slices closest to the glass. The experimentalist types EITHER the number
+    // of slices OR a thickness in µm; the other field follows. Lesly's rule (2026-12-21): the µm value
+    // is the thickness removed, n x z-step (4 slices of 0.5 µm = 2 µm). The first kept slice is then
+    // (n + 1) x z-step above the first substrate slice, shown as information.
+    const nearN = $(".sub-near-n"), nearUm = $(".sub-near-um"), nearBtn = $(".sub-near-btn");
+    function slicesFor(distance) {  // same rule as near_substrate_plan() on the server
       const near = state?.near;
-      if (!near?.ready || !near.z_step_um || !(distance > 0)) return null;
-      const steps = Math.ceil(distance / near.z_step_um - 1e-6);  // same rule as near_substrate_plan()
-      const last = near.start - steps;
-      return { last, removed: near.start - 1 - last };
+      return Math.ceil(distance / near.z_step_um - 1e-6);
     }
-    function renderNear() {
+    function renderNear(source) {
       const near = state?.near || {}, box = $(".sub-near-plan");
-      const distance = nearUm ? parseFloat(nearUm.value) : near.default_um;
-      const plan = nearPlan(distance);
+      const max = near.ready ? near.start - 2 : 0;  // at least one slice must stay
+      if (nearN) nearN.max = Math.max(max, 0);
+      if (near.ready && near.z_step_um && nearN && nearUm) {
+        if (source === "um" && parseFloat(nearUm.value) > 0) nearN.value = Math.max(0, slicesFor(parseFloat(nearUm.value)));
+        else if (source === "n" && nearN.value !== "") nearUm.value = fmt(+nearN.value * near.z_step_um);
+        else if (!source) {  // a new image or a new state: last run's choice, else the default distance
+          if (near.done && near.n_slices != null) nearN.value = near.n_slices;
+          else if (near.plan) nearN.value = Math.max(0, near.plan.removed);
+          nearUm.value = fmt(+nearN.value * near.z_step_um);
+        }
+      }
+      const n = nearN ? parseInt(nearN.value, 10) : near.plan?.removed;
+      const ok = near.ready && Number.isInteger(n) && n >= 0 && n <= max;
       if (!near.ready) box.innerHTML = `<span class="sub-hint">Do ② first.</span>`;
-      else if (!near.z_step_um) box.innerHTML = `<span class="text-danger">The z-step of this stack is unknown, so µm cannot be turned into slices.</span>`;
-      else if (plan.last < 1) box.innerHTML = `<span class="text-danger">Nothing would be left at ${distance} µm.</span>`;
-      else box.innerHTML = `<div class="sub-kv"><span>Z-step</span><b>${near.z_step_um} µm</b>`
-        + `<span>Remove</span><b>${plan.removed ? `slices ${plan.last + 1}–${near.start - 1} (${plan.removed})` : "none"}</b>`
-        + `<span>Keep</span><b>slices 1–${plan.last}</b></div>`;
+      else if (!ok) box.innerHTML = `<span class="text-danger">Choose between 0 and ${max} slices (at least one slice must stay).</span>`;
+      else {
+        const last = near.start - 1 - n;
+        box.innerHTML = `<div class="sub-kv">${near.z_step_um ? `<span>Z-step</span><b>${near.z_step_um} µm</b>` : ""}`
+          + `<span>Remove</span><b>${n ? `slices ${last + 1}–${near.start - 1} (${n})` : "none"}</b>`
+          + `<span>Keep</span><b>slices 1–${last}</b>`
+          + (near.z_step_um ? `<span>First kept slice</span><b>${fmt((n + 1) * near.z_step_um)} µm above the glass</b>` : "")
+          + `</div>`;
+      }
       if (nearBtn) {
-        const ok = !!(near.ready && plan && plan.last >= 1);
         nearBtn.disabled = !ok;
-        nearBtn.querySelector("span").textContent = ok ? `${near.done ? "Create again" : "Create new TIFFs"} (slices 1–${plan.last})` : "Create new TIFFs";
+        nearBtn.querySelector("span").textContent = "Remove the slices near the glass";
+        nearBtn.title = near.done
+          ? "Already done: clicking saves another set of new files, e.g. with a different number of slices (the existing ones are kept)."
+          : "Remove the slices shown above and save the rest as new TIFF files.";
       }
     }
-    if (nearUm) nearUm.addEventListener("input", renderNear);
+    if (nearN) nearN.addEventListener("input", () => renderNear("n"));
+    if (nearUm) nearUm.addEventListener("input", () => renderNear("um"));
     if (nearBtn) nearBtn.addEventListener("click", async () => {
       nearBtn.disabled = true;
       status.textContent = "Creating the new TIFF files…";
-      const body = new URLSearchParams({ csrfmiddlewaretoken: csrf, file: current.dataset.id, distance: nearUm.value });
+      const body = new URLSearchParams({ csrfmiddlewaretoken: csrf, file: current.dataset.id, slices: nearN.value });
       if ($("#sub-entry").checked) body.append("add_entry", "on");
       try {
         const r = await fetch(root.dataset.near, { method: "POST", body, credentials: "same-origin",

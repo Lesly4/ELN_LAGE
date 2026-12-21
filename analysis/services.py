@@ -301,37 +301,42 @@ def write_substack_entry(run):
     return entry
 
 
-def near_substrate_plan(substrate_start, z_step_um, distance_um):
-    """Step 4 of the TNT protocol: which slices are closer than `distance_um` to the glass.
+def near_substrate_plan(substrate_start, z_step_um, thickness_um):
+    """Step 4 of the TNT protocol: remove `thickness_um` of stack right above the glass.
 
-    Heights are measured from the FIRST substrate slice (counted from 1): slice k is
-    (substrate_start - k) * z_step µm above it. Slices less than `distance_um` above it
-    are removed; the slice exactly at `distance_um` is kept.
-    Example: substrate at 26, z-step 0.5 µm, 5 µm -> remove 17-25 (9 slices), keep 1-16.
+    Lesly's rule (2026-12-21): the µm value is the THICKNESS removed, n slices x z-step, so
+    4 slices of 0.5 µm = 2 µm and 5 µm = 10 slices. The slices removed are the n just under the
+    first substrate slice (counted from 1); the first kept slice is then (n + 1) x z-step above it.
+    Example: substrate at 26, z-step 0.5 µm, 5 µm -> remove 16-25 (10 slices), keep 1-15.
     Returns (last kept slice, number of slices removed).
     """
     import math
 
     if not z_step_um or z_step_um <= 0:
-        raise converters.ConversionError("The z-step of this stack is unknown, so distances in µm cannot be turned into slices.")
-    # slices to step down from the substrate to reach the distance (the tolerance absorbs float noise
-    # in z-steps such as 0.49999999999 µm, so 5 µm / 0.5 µm counts as exactly 10 steps)
-    steps = math.ceil(distance_um / z_step_um - 1e-6)
-    last_kept = substrate_start - steps
-    return last_kept, substrate_start - 1 - last_kept
+        raise converters.ConversionError("The z-step of this stack is unknown, so a thickness in µm cannot be turned into slices.")
+    # the tolerance absorbs float noise in z-steps such as 0.49999999999 µm (5 µm / 0.5 µm = exactly 10 slices)
+    n_removed = max(0, math.ceil(thickness_um / z_step_um - 1e-6))
+    return substrate_start - 1 - n_removed, n_removed
 
 
-def run_remove_near_substrate(experiment, user, mark, sources, distance_um, add_entry=True):
-    """Step 4: from the step 3 files (slices 1..start-1) keep only the slices at least
-    `distance_um` above the first substrate slice, in NEW TIFFs. All or nothing."""
+def run_remove_near_substrate(experiment, user, mark, sources, distance_um=None, add_entry=True, n_slices=None):
+    """Step 4: from the step 3 files (slices 1..start-1) remove the slices closest to the glass,
+    in NEW TIFFs. All or nothing.
+
+    The experimentalist gives EITHER a thickness (`distance_um`: µm of stack to remove right above
+    the glass, turned into n = ceil(thickness / z-step) slices) OR a number of slices (`n_slices`).
+    The record keeps the thickness really removed (n x z-step) and the height of the first kept
+    slice above the first substrate slice ((n + 1) x z-step).
+    """
     from . import substack
     from .tiffview import describe
 
     run = AnalysisRun.objects.create(
         experiment=experiment, workflow=AnalysisRun.Workflow.REMOVE_NEAR_SUBSTRATE, status=AnalysisRun.Status.FAILED,
         parameters={
-            "rule": "remove the slices less than the distance above the first substrate slice (heights = slices x z-step)",
-            "distance_um": distance_um, "mark": {"id": mark.pk, "file": mark.file.original_name, "substrate": mark.ratio},
+            "rule": "remove n slices right above the first substrate slice; thickness removed = n x z-step",
+            "requested_um": distance_um, "distance_um": distance_um, "thickness_um": None, "first_kept_height_um": None, "n_slices": n_slices, "chosen_by": "slices" if n_slices is not None else "distance",
+            "mark": {"id": mark.pk, "file": mark.file.original_name, "substrate": mark.ratio},
             "bit_depth": "kept (pixel values copied, no rescaling)",
             "calibration": "pixel size and z-step copied from the original",
         },
@@ -349,19 +354,34 @@ def run_remove_near_substrate(experiment, user, mark, sources, distance_um, add_
                         f"{source.original_name} has {depth} slices, but step 3 with the mark {mark.ratio} "
                         f"keeps {mark.substrate_start - 1}.")
                 z_step = info.get("z_step_um")
-                last_kept, n_removed = near_substrate_plan(mark.substrate_start, z_step, distance_um)
-                if last_kept < 1:
-                    raise converters.ConversionError(
-                        f"Nothing would be left: the whole stack is less than {distance_um:g} µm above the substrate.")
+                if n_slices is not None:
+                    last_kept, n_removed = mark.substrate_start - 1 - n_slices, n_slices
+                    if last_kept < 1:
+                        raise converters.ConversionError(
+                            f"Cannot remove {n_slices} slices: the files have only {mark.substrate_start - 1}.")
+                else:
+                    last_kept, n_removed = near_substrate_plan(mark.substrate_start, z_step, distance_um)
+                    if last_kept < 1:
+                        raise converters.ConversionError(
+                            f"Nothing would be left: {distance_um:g} µm is {n_removed} slices, "
+                            f"but the files have only {mark.substrate_start - 1}.")
+                thickness = n_removed * z_step if z_step else None
+                height = (n_removed + 1) * z_step if z_step else None
+                run.parameters.update(distance_um=thickness, thickness_um=thickness, first_kept_height_um=height,
+                                      n_slices_removed=n_removed)
                 origin = AnalysisOutput.objects.filter(file=source).select_related("source").first()
                 stem = Path(origin.source.original_name if origin and origin.source else source.original_name).stem
-                name = f"{stem}_z1-{last_kept}_above{distance_um:g}um.tif"
+                # the name says what was cut off: e.g. _z1-15_minus5um = 5 µm of stack removed above the glass
+                name = (f"{stem}_z1-{last_kept}_minus{thickness:g}um.tif" if thickness
+                        else f"{stem}_z1-{last_kept}_minus{n_removed}slices.tif")
                 record = {
                     "source_file": source.original_name, "source_sha256": source.sha256, "substrate_mark": mark.ratio,
-                    "distance_um": distance_um, "z_step_um": z_step, "kept_slices": [1, last_kept],
+                    "n_slices": n_removed, "thickness_removed_um": thickness, "first_kept_height_um": height,
+                    "z_step_um": z_step, "kept_slices": [1, last_kept],
                     "removed_slices": [last_kept + 1, mark.substrate_start - 1] if n_removed else [], "analysis_run": run.pk,
                 }
-                log.append(f"{source.original_name}: keep 1–{last_kept}, remove {n_removed} slice(s) below {distance_um:g} µm")
+                log.append(f"{source.original_name}: keep 1–{last_kept}, remove {n_removed} slice(s)"
+                           + (f" = {thickness:g} µm above the glass" if thickness else ""))
                 out_path = Path(tmp) / f"{source.pk}_{name}"
                 if n_removed:
                     shape, axes, dtype = substack.keep_first_slices(
@@ -372,8 +392,9 @@ def run_remove_near_substrate(experiment, user, mark, sources, distance_um, add_
                     shape, axes, dtype = info.get("shape", []), info.get("axes", ""), info.get("dtype", "")
                 attachment = _save_attachment(
                     experiment, user, out_path, name, Attachment.Category.PROCESSED,
-                    f"Slices 1–{last_kept} of {source.original_name}: at least {distance_um:g} µm above the substrate "
-                    f"({n_removed} slice{'s' if n_removed != 1 else ''} removed), analysis run #{run.pk}",
+                    f"Slices 1–{last_kept} of {source.original_name}: {n_removed} slice{'s' if n_removed != 1 else ''} "
+                    f"right above the glass removed" + (f" ({thickness:g} µm)" if thickness else "")
+                    + f", analysis run #{run.pk}",
                 )
                 saved.append(attachment.file.name)
                 AnalysisOutput.objects.create(
@@ -383,7 +404,7 @@ def run_remove_near_substrate(experiment, user, mark, sources, distance_um, add_
                 )
                 input_info[str(source.pk)] = {
                     "name": source.original_name, "sha256": source.sha256, "z_step_um": z_step,
-                    "distance_um": distance_um, "kept": [1, last_kept],
+                    "thickness_removed_um": thickness, "first_kept_height_um": height, "kept": [1, last_kept],
                     "removed": [last_kept + 1, mark.substrate_start - 1] if n_removed else [],
                     "substrate_start": mark.substrate_start, "mark_id": mark.pk,
                     "pixel_size_um": [info.get("pixel_size_um"), info.get("pixel_size_um"), z_step],
@@ -402,6 +423,11 @@ def run_remove_near_substrate(experiment, user, mark, sources, distance_um, add_
     run.input_info = input_info
     run.save()
     if add_entry and run.status == AnalysisRun.Status.SUCCESS:
+        n = run.parameters.get("n_slices_removed")
+        thickness = run.parameters.get("thickness_um")
+        how = (f"the {n} slices right above the glass were removed"
+               + (f", i.e. {thickness:g} µm of stack (slices × z-step)" if thickness else "")
+               + (" (chosen by number of slices)" if n_slices is not None else f" (chosen as {distance_um:g} µm)"))
         rows = "".join(
             f"<tr><td>{escape(o.source.original_name)}</td><td>{mark.ratio}</td>"
             f"<td>{escape(str(rec.get('z_step_um')))} µm</td>"
@@ -411,9 +437,8 @@ def run_remove_near_substrate(experiment, user, mark, sources, distance_um, add_
             for rec in [run.input_info.get(str(o.source_id)) or {}]
         )
         html = (
-            f"<p><strong>Remove the slices less than {distance_um:g} µm above the substrate</strong> (analysis run #{run.pk})</p>"
-            "<p>Starting from the files without the substrate slices, the slices closer than "
-            f"{distance_um:g} µm to the first substrate slice were removed (height = slices × z-step). "
+            f"<p><strong>Remove the slices closest to the glass</strong> (analysis run #{run.pk})</p>"
+            f"<p>Starting from the files without the substrate slices, {how}. "
             "The kept slices were saved as new TIFF files; the earlier files are kept.</p>"
             "<table><thead><tr><th>From</th><th>Substrate / total</th><th>Z-step</th><th>Removed</th><th>Kept</th>"
             f"<th>New file</th></tr></thead><tbody>{rows}</tbody></table>"
