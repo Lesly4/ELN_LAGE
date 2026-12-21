@@ -17,5 +17,6 @@ urlpatterns = [
     path("<int:pk>/analysis/substrate/<int:mark_pk>/delete/", views.SubstrateDeleteView.as_view(), name="substrate_delete"),
     path("<int:pk>/analysis/substrate/remove/", views.SubstrateRemoveView.as_view(), name="substrate_remove"),
     path("<int:pk>/analysis/substrate/file/<int:file_pk>/", views.SubstrateStateView.as_view(), name="substrate_state"),
+    path("<int:pk>/analysis/substrate/file/<int:file_pk>/download.zip", views.SubstrateZipView.as_view(), name="substrate_zip"),
     path("<int:pk>/files/<int:file_pk>/tiff/plane/", views.TiffPlaneView.as_view(), name="tiff_plane"),
 ]

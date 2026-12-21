@@ -761,6 +761,18 @@ class RemoveSubstrateTests(TestCase):
         self.assertTrue(answer["state"]["done"])
         self.assertEqual(len(answer["state"]["made"]), 3)
         self.assertIn("?view=", answer["state"]["made"][0]["url"])
+        # Download one file, or all of them in one .zip (same bytes, the TIFF names kept).
+        one = self.client.get(answer["state"]["made"][0]["download"])
+        self.assertEqual(one.status_code, 200)
+        import io
+        import zipfile
+        response = self.client.get(answer["state"]["download_all"])
+        self.assertEqual(response["Content-Type"], "application/zip")
+        self.assertIn("ctrl_C2-WGA_488_slices_1-3.zip", response["Content-Disposition"])
+        with zipfile.ZipFile(io.BytesIO(b"".join(response.streaming_content))) as zf:
+            self.assertEqual(sorted(zf.namelist()), ["ctrl_C1-DAPI_z1-3.tif", "ctrl_C2-WGA_488_z1-3.tif", "ctrl_z1-3.tif"])
+            cut = Attachment.objects.get(original_name="ctrl_C1-DAPI_z1-3.tif")
+            self.assertEqual(zf.read("ctrl_C1-DAPI_z1-3.tif"), Path(cut.file.path).read_bytes())
         # Changing the mark after trimming: "to do again".
         save = reverse("analysis:substrate_save", args=[self.experiment.pk])
         state = self.client.post(save, {"file": self.wga.pk, "start": 3, "c": 1}).json()["state"]

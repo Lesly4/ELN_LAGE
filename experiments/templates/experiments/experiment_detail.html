@@ -38,9 +38,9 @@
   </div>
 </header>
 
-<div class="row g-4">
-  {# ================= Main column: tabs ================= #}
-  <div class="col-xl-9">
+<div class="exp-layout">
+  {# ================= Main column: tabs (takes all the width left by the side panel) ================= #}
+  <div class="exp-main">
     <ul class="nav eln-tabs" role="tablist">
       <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#notebook" type="button">
         <i class="bi bi-journal-text"></i> Notebook <span class="tab-count">{{ entries|length }}</span></button></li>
@@ -130,7 +130,7 @@
   </div>
 
   {# ================= Side panel: summary ================= #}
-  <aside class="col-xl-3">
+  <aside class="exp-side">
     <div class="side-panel">
       <div class="eln-card">
         <div class="eln-card-header">Details</div>

@@ -1673,3 +1673,20 @@ Lesly found the tool still too busy: the list of z-stacks on the left and the ta
 - `SubstrateRemoveView` answers JSON when asked (`Accept: application/json`); without JavaScript it still redirects to the tool.
 - The tool opens on `?file=<id>` if given, otherwise on the image that most needs work (marked but not done, then not marked).
 - Removed: the list of z-stacks, the bottom table and its "Add table to notebook" button (`SubstrateNotebookView`). The record stays: each run writes a notebook entry with the table of new files (if "Record in the notebook" is ticked), and the (i) button of the viewer shows the full provenance.
+
+## Step 54. The experiment page uses the whole screen width
+
+Lesly noticed an empty white strip on the right of the experiment page, and found the tools cramped. The page content stopped at 1500 px (`.app-content { max-width: 1500px }`), and the tabs and Details panel shared it 9/12 and 3/12.
+
+- `experiment_detail.html` now uses `.exp-layout` (a CSS grid) instead of a Bootstrap row: `.exp-main` takes all the width left of `.exp-side`, which has a fixed width (18rem, 20rem on very wide screens) and sits at the right edge.
+- `.app-content:has(.exp-layout) { max-width: none; }` lifts the 1500 px limit on this page only; list and form pages keep it, so their lines don't get too long.
+- Below 1200 px the Details panel goes under the tabs, as before.
+- The substrate and viewer panes keep their 4:3 shape, so they simply get bigger on a wide screen.
+
+## Step 55. Download the new TIFFs (one file or all as .zip)
+
+The protocol ends with *Save As › Tiff in another folder*. The ELN already saves the kept slices as new files (in the Files tab, category "Processed data"). To put them in a folder of your own, for example to open them in Fiji, the **Result** box of the substrate tool now has:
+- a download icon next to each new file (the normal, login-protected file download);
+- **Download all (n files, .zip)** when there is more than one file.
+
+The zip is made by `SubstrateZipView` (`/<pk>/analysis/substrate/file/<id>/download.zip`) from the files made with the **current** mark. It is stored without compression (TIFF pixels hardly compress, so this is fast) and written to a temporary file, not to memory, so large stacks are fine. The file names inside are the TIFF names; the zip is named after the image and the kept slices, e.g. `…_C2-WGA_488_slices_1-12.zip`.

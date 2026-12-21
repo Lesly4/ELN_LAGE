@@ -88,7 +88,9 @@
       const result = $(".sub-result");
       if (state?.done) {
         result.innerHTML = `<span class="sub-chip sub-chip-done"><i class="bi bi-check-lg"></i> ${state.made.length} new file${state.made.length > 1 ? "s" : ""}</span>`
-          + state.made.map((f) => `<a class="sub-made" href="${f.url}" title="Open in the image viewer"><i class="bi bi-eye"></i> ${escapeHtml(f.name)}</a>`).join("");
+          + state.made.map((f) => `<div class="sub-made"><a href="${f.url}" title="Open in the image viewer"><i class="bi bi-eye"></i> ${escapeHtml(f.name)}</a>`
+            + `<a class="sub-dl" href="${f.download}" download title="Download this file (${fileSize(f.size)})"><i class="bi bi-download"></i></a></div>`).join("")
+          + (state.download_all ? `<a class="btn btn-sm btn-outline-light w-100 mt-2" href="${state.download_all}" download><i class="bi bi-file-earmark-zip"></i> Download all (${state.made.length} files, .zip)</a>` : "");
       } else if (state?.older) {
         result.innerHTML = `<span class="sub-chip sub-chip-todo">to do again</span> <span class="sub-hint">The mark changed after the last run.</span>`;
       } else {
@@ -106,6 +108,7 @@
         }
       }
     }
+    const fileSize = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1e3)} kB`);
     const escapeHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
     function buildChannels() {

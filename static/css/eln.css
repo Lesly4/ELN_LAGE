@@ -746,7 +746,10 @@ button.tool-card:hover, button.tool-card:focus-visible { box-shadow: 0 6px 18px 
 .sub-chip { display: inline-block; padding: .1rem .55rem; border-radius: 999px; font-size: .74rem; font-weight: 600; margin-bottom: .3rem; }
 .sub-chip-done { background: #1f5130; color: #7ee2a0; }
 .sub-chip-todo { background: #5a4410; color: #ffd36b; }
-.sub-made { display: block; color: #7cc4ff; word-break: break-all; font-size: .8rem; }
+.sub-made { display: flex; align-items: flex-start; gap: .5rem; font-size: .8rem; margin-bottom: .15rem; }
+.sub-made a { color: #7cc4ff; word-break: break-all; }
+.sub-made .sub-dl { margin-left: auto; flex: none; padding: 0 .25rem; border-radius: .25rem; }
+.sub-made .sub-dl:hover { background: #1b3150; }
 .sub-status { margin-top: .3rem; color: #f0b429; font-size: .8rem; }
 .sub-status:empty { display: none; }
 /* badges in the "Choose" picker */
@@ -756,3 +759,11 @@ button.tool-card:hover, button.tool-card:focus-visible { box-shadow: 0 6px 18px 
 .sub-badge-marked { background: #c98a1b; color: #fff; }
 .sub-badge-covered { background: #55657a; color: #fff; }
 .sub-status.sub-status-ok { color: #7ee2a0; }
+
+/* Experiment page: use the whole screen width. Tabs take everything left of a fixed-width
+   Details panel, which sits at the right edge (Lesly, 2026-12-21: no empty strip on the right). */
+.app-content:has(.exp-layout) { max-width: none; }
+.exp-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
+.exp-main { min-width: 0; }
+@media (min-width: 1200px) { .exp-layout { grid-template-columns: minmax(0, 1fr) 18rem; } }
+@media (min-width: 1800px) { .exp-layout { grid-template-columns: minmax(0, 1fr) 20rem; } }

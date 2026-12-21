@@ -7,6 +7,7 @@ page of their own.
 """
 
 import io
+from pathlib import Path
 from html import escape
 
 from django.contrib import messages
@@ -158,7 +159,8 @@ def substrate_state(experiment, attachment):
     files = substrate_siblings(use) if use else image_files(attachment)
     made = made_from(files)
     current = [o for o in made if use and removed_from(o) == use.substrate_start]
-    view = lambda o: {"name": o.file.original_name, "url": tab_url(experiment, view=o.file.pk)}
+    view = lambda o: {"name": o.file.original_name, "url": tab_url(experiment, view=o.file.pk), "size": o.file.size,
+                      "download": reverse("experiments:attachment_download", args=[experiment.pk, o.file.pk])}
     return {
         "file": attachment.pk,
         "name": attachment.original_name,
@@ -173,6 +175,7 @@ def substrate_state(experiment, attachment):
         "can_trim": bool(use and use.substrate_start > 1),
         "done": bool(current),
         "made": [view(o) for o in current],
+        "download_all": reverse("analysis:substrate_zip", args=[experiment.pk, attachment.pk]) if len(current) > 1 else "",
         "older": bool(made) and not current,  # trimmed with an earlier mark
     }
 
@@ -619,3 +622,33 @@ class SubstrateStateView(TiffMixin, View):
     def get(self, request, pk, file_pk):
         attachment = self.tiff(pk, file_pk)
         return JsonResponse(substrate_state(attachment.experiment, attachment))
+
+
+class SubstrateZipView(TiffMixin, View):
+    """GET: the new TIFFs of one image (made with its current mark) in one .zip file.
+
+    Stored without compression: TIFF pixel data hardly compresses, and the zip is
+    then fast to make. The zip is written to a temporary file (not to memory), so
+    large stacks are fine; it is deleted once sent.
+    """
+
+    def get(self, request, pk, file_pk):
+        import tempfile
+        import zipfile
+
+        from django.http import FileResponse
+
+        attachment = self.tiff(pk, file_pk)
+        state = substrate_state(attachment.experiment, attachment)
+        if not state["made"]:
+            raise Http404("No new files for this image yet.")
+        ids = [int(item["download"].rstrip("/").rsplit("/", 1)[1]) for item in state["made"]]
+        files = Attachment.objects.active().filter(pk__in=ids, experiment_id=pk)
+        archive = tempfile.TemporaryFile()
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_STORED, allowZip64=True) as zf:
+            for f in files:
+                zf.write(f.file.path, arcname=f.original_name)
+        archive.seek(0)
+        keep = state["mark"]["kept"].replace("–", "-")
+        name = f"{Path(attachment.original_name).stem}_slices_{keep}.zip"
+        return FileResponse(archive, as_attachment=True, filename=name, content_type="application/zip")
