@@ -1741,3 +1741,12 @@ Lesly noticed that 4 slices showed 2.5 µm although one slice is 0.5 µm thick. 
 - The panel still shows, as information only, **First kept slice: X µm above the glass** = (n + 1) × z-step.
 - `near_substrate_plan(start, z, thickness)` returns (start − 1 − n, n). The run records `thickness_um`, `first_kept_height_um`, `n_slices_removed` and, when a µm value was typed, `requested_um`.
 - New file names say what was cut off: `…_z1-8_minus2um.tif` (zip: `…_slices_1-8_minus2um.zip`). Files made before this change keep their `_above…um` names.
+
+## Step 61. ② and ③ follow the slice chosen in ①
+
+Lesly saw "Keep slices 1–24 / Remove 25–29" while ① showed slice 18, and thought the numbers were fixed. They were not hard-coded: they came from the SAVED mark (25), not from the slice on screen. Now the panel follows the slice chosen in ① (the slider), live:
+
+- ② shows Keep 1–(s−1) / Remove s–N for the slice s on screen. The shaded "removed" part of the side views and of the intensity chart starts there too.
+- If s is not the saved mark, ② says so, and its button saves the mark s/N first, then removes.
+- ③ shows its plan from the same s. It can only run on the files made by ② for that same s, so its button waits with "Do ② with slice s first".
+- `chosenStart()`, `savedStart()` and `renderPlan()` in static/js/substrate.js; `draw()` calls `renderPlan()` on every slice change. The server still works from the saved mark, so the numbers sent and shown always match.

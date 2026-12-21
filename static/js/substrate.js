@@ -59,6 +59,7 @@
       layout();
       loadChart();
       render();
+      renderNear("init");
       draw(true);
     }
 
@@ -76,19 +77,7 @@
       } else {
         $(".sub-saved").textContent = "Not marked yet.";
       }
-      const plan = $(".sub-plan"), btn = $(".sub-remove-btn");
-      if (!m) plan.innerHTML = `<span class="sub-hint">Save a mark first (①).</span>`;
-      else if (!state.can_trim) plan.innerHTML = `<span class="text-danger">The substrate starts at slice 1: nothing would be left.</span>`;
-      else plan.innerHTML = `<div class="sub-kv"><span>Keep</span><b>slices ${m.kept}</b><span>Remove</span><b>slices ${m.removed}</b></div>`;
-      if (btn) {
-        btn.disabled = !(m && state.can_trim);
-        // Plain words, no slice numbers (they depend on the mark and are shown just above).
-        btn.querySelector("span").textContent = "Remove the substrate slices";
-        btn.title = state?.done
-          ? "Already done for this mark: clicking saves another set of new files (the existing ones are kept)."
-          : "Remove the substrate slices shown above and save the rest as new TIFF files.";
-      }
-      renderNear();
+      renderPlan();
       const files = (list, zip) => list.map((f) => `<div class="sub-made"><a href="${f.url}" title="Open in the image viewer"><i class="bi bi-eye"></i> ${escapeHtml(f.name)}</a>`
           + `<a class="sub-dl" href="${f.download}" download title="Download this file (${fileSize(f.size)})"><i class="bi bi-download"></i></a></div>`).join("")
         + (zip ? `<a class="btn btn-sm btn-outline-light w-100 mt-1 mb-2" href="${zip}" download><i class="bi bi-file-earmark-zip"></i> Download all (${list.length} files, .zip)</a>` : "");
@@ -117,6 +106,28 @@
         }
       }
     }
+    // ② and ③ follow the slice chosen in ① (the slider), not only the saved mark (Lesly, 2026-12-21):
+    // change the slice and the numbers change. If that slice is not saved yet, ② saves it first.
+    const chosenStart = () => (info ? +zRange.value + 1 : state?.mark?.start || null);
+    const savedStart = () => state?.mark?.start || null;
+    function renderPlan() {
+      const s = chosenStart(), saved = savedStart(), total = info?.z || state?.mark?.total;
+      const plan = $(".sub-plan"), btn = $(".sub-remove-btn");
+      const ok = !!(s && s > 1);
+      if (!s) plan.innerHTML = `<span class="sub-hint">Choose the first slice of the glass (①).</span>`;
+      else if (!ok) plan.innerHTML = `<span class="text-danger">The substrate starts at slice 1: nothing would be left.</span>`;
+      else plan.innerHTML = `<div class="sub-kv"><span>Keep</span><b>${s === 2 ? "slice 1" : `slices 1–${s - 1}`}</b>`
+        + `<span>Remove</span><b>${s === total ? `slice ${s}` : `slices ${s}–${total}`}</b></div>`
+        + (s !== saved ? `<div class="sub-hint mt-1">Slice ${s} is not saved yet: the button saves the mark ${s}/${total} first.</div>` : "");
+      if (btn) {
+        btn.disabled = !ok;
+        btn.querySelector("span").textContent = "Remove the substrate slices";
+        btn.title = state?.done && s === saved
+          ? "Already done for this mark: clicking saves another set of new files (the existing ones are kept)."
+          : "Remove the substrate slices shown above and save the rest as new TIFF files.";
+      }
+      renderNear();
+    }
     const fmt = (v) => String(+v.toFixed(4));  // µm values without float noise (0.49999999999 x 4 -> "2")
     const fileSize = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1e3)} kB`);
     // Part ③: remove the slices closest to the glass. The experimentalist types EITHER the number
@@ -125,33 +136,37 @@
     // (n + 1) x z-step above the first substrate slice, shown as information.
     const nearN = $(".sub-near-n"), nearUm = $(".sub-near-um"), nearBtn = $(".sub-near-btn");
     function slicesFor(distance) {  // same rule as near_substrate_plan() on the server
-      const near = state?.near;
-      return Math.ceil(distance / near.z_step_um - 1e-6);
+      return Math.ceil(distance / zStep() - 1e-6);
     }
+    const zStep = () => state?.near?.z_step_um || info?.z_step_um || null;
     function renderNear(source) {
       const near = state?.near || {}, box = $(".sub-near-plan");
-      const max = near.ready ? near.start - 2 : 0;  // at least one slice must stay
+      const s = chosenStart(), z = zStep();
+      // ③ works on the files made by ② for the SAME first glass slice
+      const ready = !!(near.ready && s && s === near.start);
+      const max = s ? s - 2 : 0;  // at least one slice must stay
       if (nearN) nearN.max = Math.max(max, 0);
-      if (near.ready && near.z_step_um && nearN && nearUm) {
+      if (z && nearN && nearUm) {
         if (source === "um" && parseFloat(nearUm.value) > 0) nearN.value = Math.max(0, slicesFor(parseFloat(nearUm.value)));
-        else if (source === "n" && nearN.value !== "") nearUm.value = fmt(+nearN.value * near.z_step_um);
-        else if (!source) {  // a new image or a new state: last run's choice, else the default distance
-          if (near.done && near.n_slices != null) nearN.value = near.n_slices;
-          else if (near.plan) nearN.value = Math.max(0, near.plan.removed);
-          nearUm.value = fmt(+nearN.value * near.z_step_um);
+        else if (source === "n" && nearN.value !== "") nearUm.value = fmt(+nearN.value * z);
+        else if (source === "init") {  // a new image: last run's choice, else the default thickness
+          nearN.value = near.done && near.n_slices != null ? near.n_slices : slicesFor(near.default_um || 5);
+          nearUm.value = fmt(+nearN.value * z);
         }
       }
-      const n = nearN ? parseInt(nearN.value, 10) : near.plan?.removed;
-      const ok = near.ready && Number.isInteger(n) && n >= 0 && n <= max;
-      if (!near.ready) box.innerHTML = `<span class="sub-hint">Do ② first.</span>`;
-      else if (!ok) box.innerHTML = `<span class="text-danger">Choose between 0 and ${max} slices (at least one slice must stay).</span>`;
+      const n = nearN ? parseInt(nearN.value, 10) : NaN;
+      const valid = !!s && Number.isInteger(n) && n >= 0 && n <= max;
+      const ok = ready && valid;
+      if (!s || s < 2) box.innerHTML = `<span class="sub-hint">Choose the first slice of the glass (①).</span>`;
+      else if (!valid) box.innerHTML = `<span class="text-danger">Choose between 0 and ${max} slices (at least one slice must stay).</span>`;
       else {
-        const last = near.start - 1 - n;
-        box.innerHTML = `<div class="sub-kv">${near.z_step_um ? `<span>Z-step</span><b>${near.z_step_um} µm</b>` : ""}`
-          + `<span>Remove</span><b>${n ? `slices ${last + 1}–${near.start - 1} (${n})` : "none"}</b>`
-          + `<span>Keep</span><b>slices 1–${last}</b>`
-          + (near.z_step_um ? `<span>First kept slice</span><b>${fmt((n + 1) * near.z_step_um)} µm above the glass</b>` : "")
-          + `</div>`;
+        const last = s - 1 - n;
+        box.innerHTML = `<div class="sub-kv">${z ? `<span>Z-step</span><b>${z} µm</b>` : ""}`
+          + `<span>Remove</span><b>${n ? (n === 1 ? `slice ${s - 1}` : `slices ${last + 1}–${s - 1}`) + ` (${n})` : "none"}</b>`
+          + `<span>Keep</span><b>${last === 1 ? "slice 1" : `slices 1–${last}`}</b>`
+          + (z ? `<span>First kept slice</span><b>${fmt((n + 1) * z)} µm above the glass</b>` : "")
+          + `</div>`
+          + (ready ? "" : `<div class="sub-hint mt-1">Do ② with slice ${s} first.</div>`);
       }
       if (nearBtn) {
         nearBtn.disabled = !ok;
@@ -210,6 +225,7 @@
       if (markZ) markZ.textContent = z + 1;
       const ratio = $(".sub-mark-ratio");
       if (ratio) ratio.textContent = `${z + 1}/${info.z}`;
+      renderPlan();
       clearTimeout(timer);
       timer = setTimeout(() => {
         top.src = `${info.plane}?${params({ z, size: 1024 })}`;
@@ -231,11 +247,10 @@
       xzBox.querySelector(".sub-zline").style.top = `${((z + 0.5) / info.z) * 100}%`;
       yzBox.querySelector(".sub-zline").style.left = `${((z + 0.5) / info.z) * 100}%`;
       const removedXZ = xzBox.querySelector(".sub-removed"), removedYZ = yzBox.querySelector(".sub-removed");
-      removedXZ.hidden = removedYZ.hidden = !mark;
-      if (mark) {
-        removedXZ.style.top = `${((mark - 1) / info.z) * 100}%`;
-        removedYZ.style.left = `${((mark - 1) / info.z) * 100}%`;
-      }
+      // the shaded part (to be removed) starts at the slice chosen in ①, like the numbers of ②
+      removedXZ.hidden = removedYZ.hidden = false;
+      removedXZ.style.top = `${(z / info.z) * 100}%`;
+      removedYZ.style.left = `${(z / info.z) * 100}%`;
       drawChart();
       annotate();
     }
@@ -345,7 +360,8 @@
       if (!means) { svg("text", { x: W / 2, y: H / 2, class: "sub-chart-note", "text-anchor": "middle" }, "Computing…"); return; }
       const lo = Math.min(...means), hi = Math.max(...means), span = hi - lo || 1;
       const sy = (v) => H - B - ((v - lo) / span) * (H - T - B);
-      if (mark) svg("rect", { x: sx(mark - 1) - (W - L - R) / (2 * (info.z - 1)), y: T, width: W - R - sx(mark - 1) + (W - L - R) / (2 * (info.z - 1)), height: H - T - B, class: "sub-chart-removed" });
+      const cut = +zRange.value + 1;  // shaded from the slice chosen in ①
+      svg("rect", { x: sx(cut - 1) - (W - L - R) / (2 * (info.z - 1)), y: T, width: W - R - sx(cut - 1) + (W - L - R) / (2 * (info.z - 1)), height: H - T - B, class: "sub-chart-removed" });
       svg("line", { x1: L, y1: H - B, x2: W - R, y2: H - B, class: "sub-chart-axis" });
       svg("line", { x1: L, y1: T, x2: L, y2: H - B, class: "sub-chart-axis" });
       [1, Math.ceil(info.z / 2), info.z].forEach((n) => svg("text", { x: sx(n - 1), y: H - B + 16, "text-anchor": "middle", class: "sub-chart-label" }, n));
@@ -423,16 +439,18 @@
     }
 
     const markBtn = $(".sub-mark-btn");
-    if (markBtn && canEdit) markBtn.addEventListener("click", async () => {
-      if (!info) return;
+    async function saveMark() {
+      if (!info) return false;
       const start = +zRange.value + 1;
       try {
         const m = await post(root.dataset.save, { file: current.dataset.id, start, c: channel, lo: lo.value, hi: hi.value, x, y });
         state = m.state; mark = start;
         status.textContent = `Saved: slices ${m.removed} will be removed, ${m.kept || "none"} kept.`;
         render(); lines();
-      } catch (err) { status.textContent = err.message; }
-    });
+        return true;
+      } catch (err) { status.textContent = err.message; return false; }
+    }
+    if (markBtn && canEdit) markBtn.addEventListener("click", saveMark);
 
     $(".sub-saved").addEventListener("click", async (e) => {
       if (!e.target.closest(".sub-unmark") || !state?.mark) return;
@@ -446,6 +464,8 @@
 
     const removeBtn = $(".sub-remove-btn");
     if (removeBtn) removeBtn.addEventListener("click", async () => {
+      // the slice chosen in ① wins: save it first if it is not the saved mark
+      if (chosenStart() !== savedStart() && !(await saveMark())) return;
       if (!state?.mark) return;
       removeBtn.disabled = true;
       status.textContent = "Creating the new TIFF files…";
