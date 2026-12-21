@@ -356,6 +356,41 @@ class AttachmentTests(TestCase):
         url = reverse("experiments:attachment_download", args=[self.experiment.pk, a.pk])
         self.assertEqual(self.client.get(url).status_code, 404)
 
+    def test_delete_several_files_at_once(self):
+        """Lesly (2026-12-21): tick several files and delete them with one confirmation."""
+        self.upload(SimpleUploadedFile("a.csv", b"a"), SimpleUploadedFile("b.csv", b"b"), SimpleUploadedFile("c.csv", b"c"))
+        a, b, c = Attachment.objects.order_by("original_name")
+        page = self.client.get(self.experiment.get_absolute_url())
+        self.assertContains(page, 'class="form-check-input files-check-one" name="ids"', count=3)
+        url = reverse("experiments:attachment_bulk_delete", args=[self.experiment.pk])
+        confirm = self.client.get(url, {"ids": [a.pk, b.pk]})
+        self.assertContains(confirm, "Delete 2 files?")
+        self.assertContains(confirm, "a.csv")
+        self.assertNotContains(confirm, "c.csv")
+        other = Experiment.objects.create(project=default_project(), title="Other", responsible=self.user, created_by=self.user)
+        foreign = Attachment.objects.create(experiment=other, original_name="x.csv", size=1, sha256="0" * 64, uploaded_by=self.user)
+        self.client.post(url, {"ids": [a.pk, b.pk, foreign.pk]})
+        deleted = set(Attachment.objects.filter(is_deleted=True).values_list("original_name", flat=True))
+        self.assertEqual(deleted, {"a.csv", "b.csv"})  # never a file of another experiment
+        a.refresh_from_db()
+        self.assertEqual(a.deleted_by, self.user)
+        # Nothing ticked: back to the Files tab, nothing deleted.
+        self.assertEqual(self.client.get(url).status_code, 302)
+
+    def test_viewer_cannot_delete_several_files(self):
+        from projects.models import ProjectMembership
+        self.upload(SimpleUploadedFile("a.csv", b"a"))
+        a = Attachment.objects.get()
+        guest = User.objects.create_user("guest", password="pw-test-123")
+        ProjectMembership.objects.create(project=self.experiment.project, user=guest, role="viewer")
+        self.client.force_login(guest)
+        page = self.client.get(self.experiment.get_absolute_url())
+        self.assertNotContains(page, "files-check-one")
+        url = reverse("experiments:attachment_bulk_delete", args=[self.experiment.pk])
+        self.assertEqual(self.client.post(url, {"ids": [a.pk]}).status_code, 403)
+        a.refresh_from_db()
+        self.assertFalse(a.is_deleted)
+
     def test_files_listed_in_page_and_json_export(self):
         self.upload(SimpleUploadedFile("data.csv", b"x"), description="raw counts")
         response = self.client.get(self.experiment.get_absolute_url())

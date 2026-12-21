@@ -490,6 +490,49 @@ class AttachmentDeleteView(LoginRequiredMixin, ExperimentAccessMixin, View):
         return redirect(f"{a.experiment.get_absolute_url()}#files")
 
 
+class AttachmentBulkDeleteView(LoginRequiredMixin, ExperimentAccessMixin, View):
+    """Delete several files at once (Lesly, 2026-12-21): the Files tab sends the ticked
+    files (`ids`), this page lists them for one confirmation, then deletes them all.
+    Same rule as one file: soft delete, with who and when."""
+
+    required_role = Role.EDITOR
+    template_name = "experiments/confirm_delete.html"
+    MAX_FILES = 500
+
+    def files(self, request, pk):
+        source = request.POST if request.method == "POST" else request.GET
+        ids = [int(i) for i in source.getlist("ids") if str(i).isdigit()][: self.MAX_FILES]
+        return list(Attachment.objects.active().filter(experiment__is_deleted=False, experiment_id=pk, pk__in=ids)
+                    .order_by("original_name", "pk"))
+
+    def get(self, request, pk):
+        experiment = get_object_or_404(Experiment, pk=pk)
+        files = self.files(request, pk)
+        if not files:
+            messages.info(request, "No file selected: tick the files to delete first.")
+            return redirect(f"{experiment.get_absolute_url()}#files")
+        return render(request, self.template_name, {
+            "experiment": experiment,
+            "object_label": f"{len(files)} file{'s' if len(files) != 1 else ''}",
+            "items": files,
+            "note": "The files will disappear from the experiment and exports, but they stay in storage "
+                    "with who deleted them and when.",
+        })
+
+    def post(self, request, pk):
+        experiment = get_object_or_404(Experiment, pk=pk)
+        files = self.files(request, pk)
+        now = timezone.now()
+        for a in files:
+            a.is_deleted, a.deleted_at, a.deleted_by = True, now, request.user
+            a.save(update_fields=["is_deleted", "deleted_at", "deleted_by"])
+        if files:
+            messages.success(request, f"{len(files)} file{'s' if len(files) != 1 else ''} deleted.")
+        else:
+            messages.info(request, "No file deleted.")
+        return redirect(f"{experiment.get_absolute_url()}#files")
+
+
 class AttachmentUpdateView(ExperimentChildMixin, UpdateView):
     model = Attachment
     form_class = AttachmentEditForm

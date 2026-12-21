@@ -792,3 +792,11 @@ button.tool-card:hover, button.tool-card:focus-visible { box-shadow: 0 6px 18px 
 .sub-result { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: .4rem 1.5rem; }
 .sub-options { background: #0d1726; }
 @media (max-width: 1399px) { .sub-bar { grid-template-columns: 1fr 1fr; } }
+
+/* Files tab: select several files and delete them at once */
+.files-check { width: 2rem; padding-right: 0 !important; }
+.files-select-bar { display: flex; align-items: center; gap: .75rem; padding: .4rem .75rem; margin-bottom: .5rem;
+  background: #fff4f4; border: 1px solid #f1c4c4; border-radius: .5rem; font-size: .9rem; }
+.files-select-bar[hidden] { display: none; }
+.files-select-count { font-weight: 600; }
+.eln-delete-list { max-height: 50vh; overflow: auto; padding-left: 1.2rem; }

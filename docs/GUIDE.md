@@ -1758,3 +1758,13 @@ Lesly saw three files called `huh7_ctrl_7h_WGA002_z1-24.tif` in Result. They wer
 - Result (and ③) now use only the **newest** run of ② for the mark. Older files stay in the Files tab.
 - `unique_name()` in analysis/services.py: every file saved by an analysis gets `_2`, `_3`... if the experiment already has a file with that name. So two different files never share a name.
 - Test: `test_running_step2_twice_gives_distinct_names_and_one_result`. 181 tests.
+
+## Step 63. Delete several files at once
+
+Lesly: deleting files one by one in the Files tab takes too long. Now:
+
+- Each row of the Files table has a checkbox (editors and owners only). The header checkbox selects all files. Shift+click ticks a whole range.
+- When at least one file is ticked, a bar appears above the table: "N files selected · Delete selected · Clear selection".
+- "Delete selected" opens ONE confirmation page that lists the files, with their size and date. Confirming deletes them all.
+- Same rule as for one file: a soft delete (the file stays in storage with who deleted it and when). Only files of this experiment can be deleted. A viewer gets 403.
+- Code: `AttachmentBulkDeleteView` (experiments/views.py, URL `/<pk>/files/delete/`, `ids` = the ticked files, at most 500), `static/js/files-select.js`, the `items` list in confirm_delete.html. Tests: `test_delete_several_files_at_once`, `test_viewer_cannot_delete_several_files`. 183 tests.

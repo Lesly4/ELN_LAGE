@@ -8,6 +8,7 @@
   <div class="eln-card-header text-danger"><span><i class="bi bi-trash me-2"></i>Delete {{ object_label }}?</span></div>
   <form method="post" class="p-3">
     {% csrf_token %}
+    {% if items %}<ul class="small eln-delete-list">{% for a in items %}<li><input type="hidden" name="ids" value="{{ a.pk }}"><i class="bi bi-file-earmark me-1"></i>{{ a.original_name }} <span class="text-muted">· {{ a.size|filesizeformat }} · {{ a.uploaded_at|date:"Y-m-d H:i" }}</span></li>{% endfor %}</ul>{% endif %}
     {% if preview %}<blockquote class="border-start ps-3 text-muted">{{ preview|linebreaksbr|truncatewords:60 }}</blockquote>{% endif %}
     <p class="small">{{ note }}</p>
     {% if form %}{% include "form_fields.html" %}{% endif %}

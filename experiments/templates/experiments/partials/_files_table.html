@@ -1,11 +1,20 @@
 {# Table of uploaded files. Context: attachments, experiment #}
       {% if attachments %}
+      {% if can_edit %}{# Tick files, then "Delete selected": one confirmation page for all of them (static/js/files-select.js). #}
+      <form method="get" action="{% url 'experiments:attachment_bulk_delete' experiment.pk %}" class="files-select" data-files-select>
+      <div class="files-select-bar" hidden>
+        <span class="files-select-count">0 selected</span>
+        <button type="submit" class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i> Delete selected</button>
+        <button type="button" class="btn btn-sm btn-link files-select-clear">Clear selection</button>
+      </div>
+      {% endif %}
       <div class="table-responsive">
       <table class="table eln-table">
-        <thead><tr><th style="min-width: 15rem">File</th><th>Category</th><th>Description</th><th>Size</th><th>Uploaded</th><th>SHA-256</th><th></th></tr></thead>
+        <thead><tr>{% if can_edit %}<th class="files-check"><input type="checkbox" class="form-check-input files-check-all" title="Select all files" aria-label="Select all files"></th>{% endif %}<th style="min-width: 15rem">File</th><th>Category</th><th>Description</th><th>Size</th><th>Uploaded</th><th>SHA-256</th><th></th></tr></thead>
         <tbody>
         {% for a in attachments %}
           <tr>
+            {% if can_edit %}<td class="files-check"><input type="checkbox" class="form-check-input files-check-one" name="ids" value="{{ a.pk }}" aria-label="Select {{ a.original_name }}"></td>{% endif %}
             <td><a href="{% url 'experiments:attachment_download' experiment.pk a.pk %}"><i class="bi {% if a.is_previewable_image %}bi-file-earmark-image{% else %}bi-file-earmark{% endif %} me-1"></i>{{ a.original_name }}</a>
               {% if a.entry %}<div class="small text-muted">entry of <a href="#entry-{{ a.entry.pk }}">{{ a.entry.occurred_at|date:"Y-m-d H:i" }}</a></div>{% endif %}</td>
             <td><span class="small">{{ a.get_category_display }}</span></td>
@@ -30,6 +39,7 @@
         </tbody>
       </table>
       </div>
+      {% if can_edit %}</form>{% endif %}
       {% else %}
         <div class="empty-state"><i class="bi bi-paperclip"></i>No files yet. Upload raw data, images, protocols or scripts.</div>
       {% endif %}

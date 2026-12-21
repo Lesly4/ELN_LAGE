@@ -24,6 +24,7 @@ urlpatterns = [
     path("<int:pk>/files/<int:child_pk>/", views.AttachmentDownloadView.as_view(), name="attachment_download"),
     path("<int:pk>/files/<int:child_pk>/edit/", views.AttachmentUpdateView.as_view(), name="attachment_update"),
     path("<int:pk>/files/<int:child_pk>/delete/", views.AttachmentDeleteView.as_view(), name="attachment_delete"),
+    path("<int:pk>/files/delete/", views.AttachmentBulkDeleteView.as_view(), name="attachment_bulk_delete"),
     path("<int:pk>/samples/new/", views.SampleCreateView.as_view(), name="sample_create"),
     path("<int:pk>/samples/<int:child_pk>/edit/", views.SampleUpdateView.as_view(), name="sample_update"),
     path("<int:pk>/samples/<int:child_pk>/delete/", views.SampleDeleteView.as_view(), name="sample_delete"),
