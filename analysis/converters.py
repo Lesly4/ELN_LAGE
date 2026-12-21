@@ -177,7 +177,10 @@ def nd2_to_tiff(image: ImageData, out_dir, stem, multipage=True, per_channel=Tru
     for position, data, data_axes in positions:
         data, data_axes = _to_imagej_order(data, data_axes)
         tag = f"_P{position + 1:02d}" if position is not None else ""
+        # The exact pixel size of the .nd2 (x, y, z in µm, full float precision) is kept in the
+        # description too: the TIFF resolution tag is a fraction and the viewer must not depend on it.
         source = {"source": stem, "position": position, "channels": image.channel_names,
+                  "pixel_size_um": list(image.pixel_size_um) if image.pixel_size_um else None,
                   "converted_by": "ELN LAGE nd2_to_tiff", "software": software_versions()}
 
         if multipage:

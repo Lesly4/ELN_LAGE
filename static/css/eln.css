@@ -569,15 +569,7 @@ button.tool-card:hover, button.tool-card:focus-visible { box-shadow: 0 6px 18px 
 
 /* "Mark substrate" tool (TNT step 2): top view + YZ on the right + XZ below, like NIS-Elements */
 .tool-icon-substrate { background: #c98a1b; }
-.sub-tool { display: grid; grid-template-columns: 15rem 1fr; gap: .8rem; background: #0b1420; color: #e6edf5; border-radius: .6rem; padding: .7rem; }
-.sub-files { display: flex; flex-direction: column; gap: .3rem; max-height: 46rem; overflow: auto; }
-.sub-files .eln-section-title { color: #9fb3c8; }
-.sub-file { display: flex; justify-content: space-between; gap: .4rem; text-align: left; background: #14243a; border: 1px solid #22344b;
-  color: #e6edf5; border-radius: .4rem; padding: .35rem .5rem; font-size: .78rem; }
-.sub-file.active { border-color: #4da3ff; background: #1b3150; }
-.sub-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sub-file-mark { flex: none; color: #9fb3c8; }
-.sub-file.done .sub-file-mark { color: #f0b429; font-weight: 600; }
+.sub-tool { display: grid; grid-template-columns: minmax(0, 1fr) 19rem; align-items: start; gap: .8rem; background: #0b1420; color: #e6edf5; border-radius: .6rem; padding: .7rem; }
 /* 2 x 2 grid of separate panes, each with a title bar (like imaging / planning workstations) */
 .sub-quad { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
 .sub-pane { display: flex; flex-direction: column; background: #05090f; border: 1px solid #2b3d55; border-radius: .45rem; overflow: hidden; min-width: 0; }
@@ -628,7 +620,7 @@ button.tool-card:hover, button.tool-card:focus-visible { box-shadow: 0 6px 18px 
 .sub-mark-row { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin-top: .4rem; }
 .sub-mark-row .sub-notes { flex: 1 1 14rem; }
 .sub-status { color: #f0b429; min-height: 1.2rem; margin-top: .3rem; }
-@media (max-width: 991px) { .sub-tool { grid-template-columns: 1fr; } .sub-files { max-height: 12rem; } }
+@media (max-width: 991px) { .sub-tool { grid-template-columns: 1fr; } }
 
 /* ---------- Image viewer: single view / orthogonal views (XY, YZ, XZ) + image details ---------- */
 .tv-body { display: grid; grid-template-columns: minmax(0, 1fr) 17.5rem; align-items: start; }
@@ -716,3 +708,51 @@ button.tool-card:hover, button.tool-card:focus-visible { box-shadow: 0 6px 18px 
 .tv-pane-info, .sub-pane-info { white-space: normal; text-align: right; }
 .tv-pane-head, .sub-pane-head { white-space: nowrap; }
 .tv-pane-info, .sub-pane-info { min-width: 0; }
+.tv-zscale { white-space: nowrap; }
+.tv-sep { margin: 0 .4rem; color: #4a5f7a; }
+
+
+/* Substrate tool: one panel on the right, in the order of the work (image, display, ① mark, ② remove, result) */
+.sub-panel { background: #101c2c; border: 1px solid #22344b; border-radius: .5rem; font-size: .85rem; overflow: hidden; }
+.sub-box { padding: .7rem .85rem; border-bottom: 1px solid #22344b; }
+.sub-box-last { border-bottom: 0; }
+.sub-box h4 { font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; color: #9fb3c8; margin: 0 0 .45rem;
+  display: flex; align-items: center; gap: .4rem; }
+.sub-name { font-weight: 600; color: #fff; word-break: break-all; }
+.sub-facts, .sub-others, .sub-hint, .sub-by { color: #8aa0b8; font-size: .78rem; }
+.sub-others { margin-top: .4rem; }
+.sub-buttons { display: flex; gap: .4rem; margin-top: .5rem; }
+.sub-line { display: flex; align-items: center; gap: .5rem; margin-bottom: .35rem; }
+.sub-line label { color: #c9d6e3; min-width: 2.8rem; }
+.sub-line .form-range { flex: 1; }
+.sub-line .sub-z-value { margin-left: auto; font-weight: 600; color: #fff; }
+.sub-channel-row { margin: .2rem 0 .5rem; }
+.sub-n { display: inline-grid; place-items: center; width: 1.25rem; height: 1.25rem; border-radius: 50%; color: #fff;
+  font-size: .7rem; font-weight: 700; letter-spacing: 0; }
+.sub-n-1 { background: #c98a1b; }
+.sub-n-2 { background: #b5532d; }
+.sub-big-row { display: flex; align-items: center; gap: .6rem; margin-bottom: .5rem; }
+.sub-big { font-size: 1.6rem; font-weight: 700; color: #f0b429; line-height: 1; min-width: 2ch; }
+.sub-saved { margin-top: .45rem; color: #c9d6e3; }
+.sub-saved .sub-by { display: block; }
+.sub-saved .btn-link { color: #ff8a8a; font-size: .78rem; }
+.sub-kv { display: grid; grid-template-columns: auto 1fr; gap: .15rem .7rem; margin-bottom: .4rem; }
+.sub-kv span { color: #8aa0b8; }
+.sub-kv b { color: #fff; font-weight: 600; }
+.sub-panel .form-check-label { color: #c9d6e3; }
+.sub-remove-btn { background: #b5532d; color: #fff; margin-top: .45rem; }
+.sub-remove-btn:hover { background: #c9603a; color: #fff; }
+.sub-remove-btn:disabled { background: #3a2a24; color: #a08a80; border-color: transparent; }
+.sub-chip { display: inline-block; padding: .1rem .55rem; border-radius: 999px; font-size: .74rem; font-weight: 600; margin-bottom: .3rem; }
+.sub-chip-done { background: #1f5130; color: #7ee2a0; }
+.sub-chip-todo { background: #5a4410; color: #ffd36b; }
+.sub-made { display: block; color: #7cc4ff; word-break: break-all; font-size: .8rem; }
+.sub-status { margin-top: .3rem; color: #f0b429; font-size: .8rem; }
+.sub-status:empty { display: none; }
+/* badges in the "Choose" picker */
+.sub-pick-tile { position: relative; }
+.sub-badge { position: absolute; top: .4rem; left: .4rem; padding: .05rem .45rem; border-radius: 999px; font-size: .7rem; font-weight: 600; }
+.sub-badge-done { background: #1f7a3f; color: #fff; }
+.sub-badge-marked { background: #c98a1b; color: #fff; }
+.sub-badge-covered { background: #55657a; color: #fff; }
+.sub-status.sub-status-ok { color: #7ee2a0; }

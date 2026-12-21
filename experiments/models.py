@@ -284,6 +284,11 @@ class AttachmentQuerySet(models.QuerySet):
         return self.filter(is_deleted=False)
 
 
+# Images the Analysis tab viewer can show. TIFF keeps z-stacks, channels and
+# 16-bit values; the others are ordinary 8-bit pictures (screenshots, exports).
+VIEWABLE_IMAGE_SUFFIXES = (".tif", ".tiff", ".png", ".jpg", ".jpeg", ".bmp", ".webp")
+
+
 class Attachment(models.Model):
     """A file supporting an experiment: raw data, image, protocol PDF, script..."""
 
@@ -344,8 +349,12 @@ class Attachment(models.Model):
 
     @property
     def is_tiff(self):
-        """A TIFF image that the Analysis tab viewer can show."""
         return self.original_name.lower().endswith((".tif", ".tiff"))
+
+    @property
+    def is_viewable_image(self):
+        """An image that the Analysis tab viewer can show (TIFF, PNG, JPEG, ...)."""
+        return self.original_name.lower().endswith(VIEWABLE_IMAGE_SUFFIXES)
 
     def fill_metadata(self, uploaded_file):
         """Compute name, size, type and SHA-256 by reading the upload in chunks

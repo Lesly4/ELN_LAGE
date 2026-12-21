@@ -108,7 +108,17 @@ def describe(path):
                 num, den = tag.value
                 if num:
                     pixel_size = den / num
+            z_step = (tif.imagej_metadata or {}).get("spacing")
+            source = "tiff"
+            exact = _exact_pixel_size(tif)  # written by our converter: the .nd2 values, not rounded
+            if exact:
+                if exact[0]:
+                    pixel_size = float(exact[0])
+                if len(exact) > 2 and exact[2]:
+                    z_step = float(exact[2])
+                source = "nd2"
             return {
+                "pixel_size_source": source if pixel_size else None,
                 "axes": series.axes,
                 "shape": list(series.shape),
                 "dtype": str(series.dtype),
@@ -121,13 +131,25 @@ def describe(path):
                 "channels": _channel_names(tif, n_channels),
                 "colors": [COLOR_NAMES[i % len(COLOR_NAMES)] for i in range(n_channels)],
                 "pixel_size_um": pixel_size,
-                "z_step_um": (tif.imagej_metadata or {}).get("spacing"),
+                "z_step_um": z_step,
                 "default_contrast": [0.1, 99.9],
             }
     except ViewError:
         raise
     except Exception as exc:
         raise ViewError(f"This TIFF cannot be read: {exc}") from exc
+
+
+def _exact_pixel_size(tif):
+    """[x, y, z] in µm stored by the ELN converter in the ImageJ "Info" text, or None."""
+    text = (tif.imagej_metadata or {}).get("Info")
+    if not text:
+        return None
+    try:
+        values = json.loads(text).get("pixel_size_um")
+    except (ValueError, AttributeError):
+        return None
+    return values if isinstance(values, list) and values else None
 
 
 def _page_index(plane_axes, plane_shape, z, c, t):
@@ -377,7 +399,7 @@ def pixel_values(path, x, y, z=0, t=0, project=False):
             values = [read_plane(path, z=z, c=ci, t=t)[y, x].item() for ci in range(info["c"])]
     else:
         values = [read_plane(path, z=z, c=ci, t=t, project=project)[y, x].item() for ci in range(info["c"])]
-    return {"x": x, "y": y, "z": z, "values": [v if isinstance(v, int) else round(float(v), 4) for v in values]}
+    return {"x": x, "y": y, "z": z, "values": [v if isinstance(v, int) else float(v) for v in values]}
 
 
 def z_intensity(path, c=0, t=0):

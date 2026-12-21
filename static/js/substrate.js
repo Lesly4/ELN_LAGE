@@ -1,4 +1,4 @@
-/* "Mark substrate" tool (TNT workflow, step 2).
+/* "Substrate: mark and remove" tool (TNT workflow, steps 2 and 3).
  *
  * Like the slices view of NIS-Elements: the top view (XY) of one slice, with
  * two side views of the whole stack: YZ on the right, XZ below. A click on the
@@ -6,6 +6,10 @@
  * slice. The experimentalist then marks the first slice of the substrate.
  * Images are produced by the server (analysis/tiffview.py) from the original
  * TIFF; this script only asks for them and draws the lines.
+ *
+ * One image at a time. The panel on the right follows the order of the work:
+ * image (Choose / Upload), display, ① mark, ② remove (new TIFFs), result.
+ * The server answers each action with the "state" of the image (substrate_state()).
  */
 (function () {
   "use strict";
@@ -26,26 +30,83 @@
       return i >= 0 ? i : names.length - 1;
     }
 
-    async function open(button) {
-      root.querySelectorAll(".sub-file").forEach((b) => b.classList.toggle("active", b === button));
-      current = button;
+    const url = (name, id) => root.dataset[name].replace("/0/", `/${id}/`);
+    let state = null;
+
+    async function open(id) {
+      if (!id) return;
+      current = { dataset: { id: String(id), side: url("side", id), zprofile: url("zprofile", id) } };
       status.textContent = "Loading…";
-      const r = await fetch(button.dataset.info, { credentials: "same-origin" });
+      const [r, s] = await Promise.all([
+        fetch(url("info", id), { credentials: "same-origin" }),
+        fetch(url("state", id), { credentials: "same-origin" }),
+      ]);
       info = await r.json();
-      if (!r.ok) { status.textContent = info.error || "This file cannot be shown."; return; }
-      if (info.z < 2) { status.textContent = "This image has only one slice: no substrate to mark."; info = null; return; }
+      state = s.ok ? await s.json() : null;
+      $(".sub-name").textContent = info.name || state?.name || "";
+      if (!r.ok) { status.textContent = info.error || "This file cannot be shown."; info = null; return; }
+      const bits = /(\d+)/.exec(info.dtype || "");
+      $(".sub-facts").textContent = [`${info.width} × ${info.height} px`, `${info.z} slice${info.z > 1 ? "s" : ""}`,
+        info.channels.join(", "), bits ? `${bits[1]}-bit` : info.dtype].join(" · ");
+      if (info.z < 2) { status.textContent = "This image has only one slice: no substrate to mark."; info = null; render(); return; }
       zRange.max = info.z - 1;
       x = Math.floor(info.width / 2); y = Math.floor(info.height / 2);
       channel = pickChannel(info.channels);
-      const row = document.querySelector(`.sub-table tr[data-file="${button.dataset.id}"]`);
-      mark = row ? parseInt(row.children[1].textContent, 10) : null;
+      mark = state?.mark ? state.mark.start : null;
       zRange.value = mark ? mark - 1 : info.z - 1;  // start near the glass (end of the stack)
+      status.textContent = "";
       buildChannels();
       layout();
       loadChart();
-      status.textContent = mark ? `Marked: substrate starts at slice ${mark} of ${info.z}.` : "Not marked yet.";
+      render();
       draw(true);
     }
+
+    // The right-hand panel from `state` (what the server knows about this image).
+    function render() {
+      const m = state?.mark;
+      const others = state?.others || [];
+      $(".sub-others").textContent = others.length ? `The mark also applies to: ${others.join(", ")}` : "";
+      $(".sub-saved").innerHTML = "";
+      if (m) {
+        const where = m.own ? "" : ` (on ${m.on})`;
+        $(".sub-saved").innerHTML = `<i class="bi bi-flag-fill"></i> Saved: <b>${m.ratio}</b>${escapeHtml(where)}`
+          + `<span class="sub-by">${escapeHtml(m.at)} · ${escapeHtml(m.by)}</span>`
+          + (canEdit ? ` <button type="button" class="btn btn-link btn-sm p-0 sub-unmark">remove mark</button>` : "");
+      } else {
+        $(".sub-saved").textContent = "Not marked yet.";
+      }
+      const plan = $(".sub-plan"), btn = $(".sub-remove-btn");
+      if (!m) plan.innerHTML = `<span class="sub-hint">Save a mark first (①).</span>`;
+      else if (!state.can_trim) plan.innerHTML = `<span class="text-danger">The substrate starts at slice 1: nothing would be left.</span>`;
+      else plan.innerHTML = `<div class="sub-kv"><span>Keep</span><b>slices ${m.kept}</b><span>Remove</span><b>slices ${m.removed}</b></div>`;
+      if (btn) {
+        btn.disabled = !(m && state.can_trim);
+        btn.querySelector("span").textContent = m && state.can_trim
+          ? (state.done ? `Create again (slices ${m.kept})` : `Create new TIFFs (slices ${m.kept})`) : "Create new TIFFs";
+      }
+      const result = $(".sub-result");
+      if (state?.done) {
+        result.innerHTML = `<span class="sub-chip sub-chip-done"><i class="bi bi-check-lg"></i> ${state.made.length} new file${state.made.length > 1 ? "s" : ""}</span>`
+          + state.made.map((f) => `<a class="sub-made" href="${f.url}" title="Open in the image viewer"><i class="bi bi-eye"></i> ${escapeHtml(f.name)}</a>`).join("");
+      } else if (state?.older) {
+        result.innerHTML = `<span class="sub-chip sub-chip-todo">to do again</span> <span class="sub-hint">The mark changed after the last run.</span>`;
+      } else {
+        result.innerHTML = `<span class="sub-hint">Not done yet for this image.</span>`;
+      }
+      // badge of this image in the "Choose" picker
+      const tile = document.querySelector(`.sub-pick-tile[data-sub-file="${current?.dataset.id}"]`);
+      if (tile) {
+        tile.querySelector(".sub-badge")?.remove();
+        if (m) {
+          const badge = document.createElement("span");
+          badge.className = `sub-badge sub-badge-${state.done ? "done" : "marked"}`;
+          badge.textContent = state.done ? `✓ done ${m.ratio}` : `marked ${m.ratio}`;
+          tile.querySelector("img").after(badge);
+        }
+      }
+    }
+    const escapeHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
     function buildChannels() {
       const box = $(".sub-channels");
@@ -56,7 +117,7 @@
         b.addEventListener("click", () => { channel = i; buildChannels(); draw(true); loadChart(); });
         box.appendChild(b);
       });
-      $(".tv-row:has(.sub-channels)")?.style.setProperty("display", info.c > 1 ? "" : "none");
+      $(".sub-channel-row").style.display = info.c > 1 ? "" : "none";
     }
 
     function params(extra) {
@@ -69,10 +130,13 @@
       $(".sub-z-value").textContent = `${z + 1}/${info.z}`;
       $(".sub-z-label").textContent = `${z + 1}/${info.z}`;
       // Cut position: pixel index (0 = left / top edge) and the same distance in µm from that edge.
-      const um = (k) => (info.pixel_size_um ? ` px · ${String(Number((k * info.pixel_size_um).toPrecision(15)))} µm` : " px");
+      // Rounded to 0.01 µm here to save space (about a tenth of a pixel); the exact value is kept in the data.
+      const um = (k) => (info.pixel_size_um ? ` px (${(k * info.pixel_size_um).toFixed(2)} µm)` : " px");
       $(".sub-x-label").textContent = x + um(x); $(".sub-y-label").textContent = y + um(y);
       const markZ = $(".sub-mark-z");
-      if (markZ) markZ.textContent = `${z + 1}/${info.z}`;
+      if (markZ) markZ.textContent = z + 1;
+      const ratio = $(".sub-mark-ratio");
+      if (ratio) ratio.textContent = `${z + 1}/${info.z}`;
       clearTimeout(timer);
       timer = setTimeout(() => {
         top.src = `${info.plane}?${params({ z, size: 1024 })}`;
@@ -232,23 +296,29 @@
       root.querySelectorAll(".sub-pane").forEach((p) => p.classList.toggle("active", p === pane));
     }));
 
-    // Sizes: YZ as tall as the top view and XZ as wide, so they line up. The
-    // depth is drawn in true proportion, but at least MIN_PX per slice: a real
-    // stack is thin (e.g. 14 µm deep for 200 µm wide) and slices must stay clickable.
-    const MIN_PX = 10;
+    // Sizes: the top view fills its pane. Side views use the SAME Z exaggeration as the
+    // image viewer (window.ElnSideView.Z_STRETCH), at the top view's scale when it fits,
+    // otherwise smaller as a whole (the Z factor never changes).
+    const MIN_PX = 10;  // only for files without pixel size / z-step: px per slice
     const body = (img) => img.closest(".sub-pane-body");
     function layout() {
       if (!info) return;
       const box = body(top), bw = box.clientWidth - 16, bh = box.clientHeight - 16;
       if (bw <= 0 || bh <= 0) return;
-      // Top view: as large as its pane allows. Side views: same scale along X (XZ) or Y (YZ).
       const k = Math.min(bw / info.width, bh / info.height);
       const w = Math.round(info.width * k), h = Math.round(info.height * k);
       top.style.width = w + "px"; top.style.height = h + "px";
-      const depthUm = info.z_step_um ? info.z * info.z_step_um : null;
-      const depth = (side) => Math.max(depthUm && info.pixel_size_um ? Math.round((depthUm / info.pixel_size_um) * k) : side, info.z * MIN_PX);
-      xz.style.width = w + "px"; xz.style.height = Math.min(depth(info.z), body(xz).clientHeight - 16) + "px";
-      yz.style.height = h + "px"; yz.style.width = Math.min(depth(info.z), body(yz).clientWidth - 16) + "px";
+      const depth = window.ElnSideView.depthPx(info);
+      const xzH = body(xz).clientHeight - 16, yzW = body(yz).clientWidth - 16;
+      if (depth) {
+        const kx = Math.min(k, xzH / depth), ky = Math.min(k, yzW / depth);
+        xz.style.width = Math.round(info.width * kx) + "px"; xz.style.height = Math.round(depth * kx) + "px";
+        yz.style.height = Math.round(info.height * ky) + "px"; yz.style.width = Math.round(depth * ky) + "px";
+      } else {
+        xz.style.width = w + "px"; xz.style.height = Math.min(info.z * MIN_PX, xzH) + "px";
+        yz.style.height = h + "px"; yz.style.width = Math.min(info.z * MIN_PX, yzW) + "px";
+      }
+      root.querySelectorAll(".sub-zscale").forEach((el) => { el.textContent = window.ElnSideView.label(info); });
     }
     new ResizeObserver(() => { layout(); annotate(); }).observe(root.querySelector(".sub-quad"));
 
@@ -269,7 +339,7 @@
     $(".sub-z-prev").addEventListener("click", () => { zRange.value = Math.max(0, +zRange.value - 1); draw(false); });
     $(".sub-z-next").addEventListener("click", () => { zRange.value = Math.min(info ? info.z - 1 : 0, +zRange.value + 1); draw(false); });
 
-    root.querySelectorAll(".sub-file").forEach((b) => b.addEventListener("click", () => open(b)));
+    document.querySelectorAll("[data-sub-file]").forEach((b) => b.addEventListener("click", () => open(b.dataset.subFile)));
 
     async function post(url, data) {
       const body = new URLSearchParams({ csrfmiddlewaretoken: csrf, ...data });
@@ -279,59 +349,59 @@
       return json;
     }
 
-    function tableRow(m) {
-      const tbody = document.querySelector(".sub-table tbody");
-      tbody.querySelector(".sub-empty")?.remove();
-      let row = tbody.querySelector(`tr[data-file="${m.file}"]`);
-      if (!row) { row = document.createElement("tr"); row.dataset.file = m.file; tbody.appendChild(row); }
-      const cells = [m.name, m.ratio, m.removed, m.kept || "—", m.channel, m.notes || "", `${m.at} · ${m.by}`];
-      row.replaceChildren(...cells.map((text, i) => {
-        const td = document.createElement("td"); td.textContent = text;
-        if (i === 1) td.className = "fw-semibold";
-        if (i >= 5) td.className = "small" + (i === 6 ? " text-muted" : "");
-        return td;
-      }), document.createElement("td"));
-    }
-
     const markBtn = $(".sub-mark-btn");
     if (markBtn && canEdit) markBtn.addEventListener("click", async () => {
       if (!info) return;
-      const start = +zRange.value + 1, notes = $(".sub-notes").value;
+      const start = +zRange.value + 1;
       try {
-        const m = await post(root.dataset.save, { file: current.dataset.id, start, c: channel, lo: lo.value, hi: hi.value, x, y, notes });
-        m.notes = notes;
-        mark = start;
-        current.querySelector(".sub-file-mark").textContent = m.ratio;
-        current.classList.add("done");
-        tableRow(m);
-        status.textContent = `Saved: substrate starts at slice ${m.ratio} → slices ${m.removed} removed, ${m.kept || "none"} kept.`;
-        lines();
+        const m = await post(root.dataset.save, { file: current.dataset.id, start, c: channel, lo: lo.value, hi: hi.value, x, y });
+        state = m.state; mark = start;
+        status.textContent = `Saved: slices ${m.removed} will be removed, ${m.kept || "none"} kept.`;
+        render(); lines();
       } catch (err) { status.textContent = err.message; }
     });
 
-    const nextBtn = $(".sub-next-file");
-    if (nextBtn) nextBtn.addEventListener("click", () => {
-      const files = [...root.querySelectorAll(".sub-file")];
-      const start = files.indexOf(current);
-      const next = files.slice(start + 1).concat(files.slice(0, start + 1)).find((b) => b.querySelector(".sub-file-mark").textContent.trim() === "to do");
-      if (next) { $(".sub-notes").value = ""; open(next); } else status.textContent = "Every stack is marked.";
+    $(".sub-saved").addEventListener("click", async (e) => {
+      if (!e.target.closest(".sub-unmark") || !state?.mark) return;
+      try {
+        const answer = await post(state.mark.delete, { file: current.dataset.id });
+        state = answer.state; mark = state.mark ? state.mark.start : null;
+        status.textContent = "Mark removed (files already made are kept).";
+        render(); lines();
+      } catch (err) { status.textContent = err.message; }
     });
 
-    document.querySelectorAll(".sub-delete").forEach((b) => b.addEventListener("click", async () => {
+    const removeBtn = $(".sub-remove-btn");
+    if (removeBtn) removeBtn.addEventListener("click", async () => {
+      if (!state?.mark) return;
+      removeBtn.disabled = true;
+      status.textContent = "Creating the new TIFF files…";
+      const body = new URLSearchParams({ csrfmiddlewaretoken: csrf, marks: state.mark.id, file: current.dataset.id });
+      if ($("#sub-siblings").checked) body.append("include_siblings", "on");
+      if ($("#sub-entry").checked) body.append("add_entry", "on");
       try {
-        await post(b.dataset.url, {});
-        const row = b.closest("tr"), id = row.dataset.file;
-        row.remove();
-        const file = root.querySelector(`.sub-file[data-id="${id}"]`);
-        if (file) { file.querySelector(".sub-file-mark").textContent = "to do"; file.classList.remove("done"); }
-        if (current && current.dataset.id === id) { mark = null; lines(); status.textContent = "Mark removed."; }
-      } catch (err) { status.textContent = err.message; }
-    }));
+        const r = await fetch(root.dataset.remove, { method: "POST", body, credentials: "same-origin",
+          headers: { "X-CSRFToken": csrf, Accept: "application/json" } });
+        const answer = await r.json();
+        if (answer.state) state = answer.state;
+        status.textContent = answer.message || "";
+        status.classList.toggle("text-danger", !answer.ok);
+        status.classList.toggle("sub-status-ok", !!answer.ok);
+        render();
+      } catch (err) { status.textContent = "Unexpected answer from the server."; render(); }
+    });
 
-    return { start: () => { if (!info && !current) open(root.querySelector(".sub-file")); } };
+    return { start: () => { if (!info && !current) open(root.dataset.first); } };
   }
 
   document.addEventListener("DOMContentLoaded", () => {
+    // "Upload": pick a TIFF stack; it is uploaded at once and opened in this tool.
+    const form = document.querySelector(".sub-upload-form");
+    if (form) {
+      const input = form.querySelector(".sub-upload-input");
+      document.querySelectorAll(".sub-upload-btn").forEach((b) => b.addEventListener("click", () => input.click()));
+      input.addEventListener("change", () => { if (input.files.length) form.requestSubmit(); });
+    }
     const root = document.querySelector("[data-substrate]");
     if (!root) return;
     const tool = setUp(root);

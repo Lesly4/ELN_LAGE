@@ -25,9 +25,9 @@ viewer_files (each with .made_by run or None), other_images [(experiment, files)
     </button>
     <button type="button" class="tool-card" data-open-tool="substrate">
       <span class="tool-icon tool-icon-substrate"><i class="bi bi-layers-half"></i></span>
-      <span class="tool-title">Mark substrate</span>
-      <span class="tool-text">Step 2 for TNTs: in the side views of each z-stack, mark the slice where the glass starts. Those slices are removed; the others are kept.</span>
-      <span class="tool-count">{{ substrate_marks|length }} of {{ stack_files|length }} stack{{ stack_files|length|pluralize }} marked</span>
+      <span class="tool-title">Substrate: mark and remove</span>
+      <span class="tool-text">Steps 2 and 3 for TNTs: in the side views, mark the slice where the glass starts, then save new TIFFs (all channels) that keep only the slices above it. The originals stay as they are.</span>
+      <span class="tool-count">{{ substrate_marks|length }} image{{ substrate_marks|length|pluralize }} marked · {{ trimmed_count }} done</span>
     </button>
     <div class="tool-card tool-card-soon" aria-disabled="true">
       <span class="tool-icon tool-icon-soon"><i class="bi bi-plus-lg"></i></span>
@@ -289,29 +289,24 @@ viewer_files (each with .made_by run or None), other_images [(experiment, files)
   </section>
 
 
-  {# ================= Tool: substrate selection (TNT workflow, step 2) ================= #}
+  {# ================= Tool: substrate, mark and remove (TNT workflow, steps 2 and 3) =================
+     One image at a time. Left: the four views. Right: one panel, read from top to bottom in the
+     order of the work: image, display, ① mark, ② remove, result. substrate.js fills it. #}
   <section class="tool-panel" data-tool-panel="substrate" hidden>
     <div class="tool-panel-header">
       <button type="button" class="btn btn-link tool-back" data-tool-back><i class="bi bi-arrow-left"></i> All analysis tools</button>
       <span class="tool-icon tool-icon-substrate small-icon"><i class="bi bi-layers-half"></i></span>
-      <h2>Mark substrate</h2>
+      <h2>Substrate: mark and remove</h2>
     </div>
     {% if stack_files %}
-    <div class="sub-tool" data-substrate
-         data-save="{% url 'analysis:substrate_save' experiment.pk %}" data-can-edit="{{ can_edit|yesno:'1,' }}">
+    <div class="sub-tool" data-substrate data-can-edit="{{ can_edit|yesno:'1,' }}" data-first="{{ sub_first.pk|default:'' }}"
+         data-save="{% url 'analysis:substrate_save' experiment.pk %}"
+         data-remove="{% url 'analysis:substrate_remove' experiment.pk %}"
+         data-info="{% url 'analysis:tiff_info' experiment.pk 0 %}"
+         data-side="{% url 'analysis:tiff_side' experiment.pk 0 %}"
+         data-zprofile="{% url 'analysis:tiff_zprofile' experiment.pk 0 %}"
+         data-state="{% url 'analysis:substrate_state' experiment.pk 0 %}">
       {% csrf_token %}
-      <div class="sub-files">
-        <div class="eln-section-title">Z-stacks</div>
-        {% for f in stack_files %}
-        <button type="button" class="sub-file{% if f.substrate_mark %} done{% endif %}" data-id="{{ f.pk }}"
-                data-info="{% url 'analysis:tiff_info' experiment.pk f.pk %}"
-                data-side="{% url 'analysis:tiff_side' experiment.pk f.pk %}"
-                data-zprofile="{% url 'analysis:tiff_zprofile' experiment.pk f.pk %}">
-          <span class="sub-file-name">{{ f.original_name }}</span>
-          <span class="sub-file-mark">{% if f.substrate_mark %}{{ f.substrate_mark.ratio }}{% else %}to do{% endif %}</span>
-        </button>
-        {% endfor %}
-      </div>
       <div class="sub-main">
         {# Four separate panes, like a planning or imaging workstation: XY | YZ / XZ | intensity per slice #}
         <div class="sub-quad">
@@ -336,44 +331,86 @@ viewer_files (each with .made_by run or None), other_images [(experiment, files)
             <footer class="sub-pane-foot"><span>Click the curve to go to a slice. The glass often shows as a rise near the end.</span></footer>
           </section>
         </div>
-        <div class="sub-controls">
-          <div class="tv-row"><label>Slice</label><input type="range" class="form-range sub-z" min="0" value="0"><span class="sub-z-value"></span>
-            <button type="button" class="btn btn-sm btn-outline-light sub-z-prev" title="Previous slice">▲</button><button type="button" class="btn btn-sm btn-outline-light sub-z-next" title="Next slice">▼</button></div>
-          <div class="tv-row"><label>Channel</label><div class="sub-channels tv-channels"></div></div>
-          <div class="tv-row"><label>Contrast</label>
-            <span class="tv-label">black</span><input type="range" class="form-range sub-lo" min="0" max="20" step="0.1" value="0.1">
-            <span class="tv-label">white</span><input type="range" class="form-range sub-hi" min="80" max="100" step="0.1" value="99.9"></div>
-          {% if can_edit %}
-          <div class="sub-mark-row">
-            <input type="text" class="form-control form-control-sm sub-notes" maxlength="500" placeholder="Notes (optional), e.g. sample, condition">
-            <button type="button" class="btn btn-warning btn-sm sub-mark-btn"><i class="bi bi-flag-fill"></i> Substrate starts at slice <b class="sub-mark-z"></b></button>
-            <button type="button" class="btn btn-outline-light btn-sm sub-next-file" title="Next stack not marked yet">Next stack <i class="bi bi-arrow-right"></i></button>
-          </div>
-          {% endif %}
-          <div class="sub-status small"></div>
-        </div>
       </div>
+
+      <aside class="sub-panel">
+        <section class="sub-box">
+          <h4><i class="bi bi-image"></i> Image</h4>
+          <div class="sub-name"></div>
+          <div class="sub-facts"></div>
+          <div class="sub-buttons">
+            <button type="button" class="btn btn-sm btn-light" data-bs-toggle="modal" data-bs-target="#sub-pick-modal"><i class="bi bi-folder2-open"></i> Choose</button>
+            {% if can_edit %}<button type="button" class="btn btn-sm btn-outline-light sub-upload-btn"><i class="bi bi-upload"></i> Upload</button>{% endif %}
+          </div>
+          <div class="sub-others"></div>
+        </section>
+        <section class="sub-box">
+          <h4><i class="bi bi-sliders"></i> Display</h4>
+          <div class="sub-line"><label>Slice</label><span class="sub-z-value"></span></div>
+          <div class="sub-line">
+            <button type="button" class="btn btn-sm btn-outline-light sub-z-prev" title="Previous slice (towards slice 1)"><i class="bi bi-chevron-left"></i></button>
+            <input type="range" class="form-range sub-z" min="0" value="0" aria-label="Slice">
+            <button type="button" class="btn btn-sm btn-outline-light sub-z-next" title="Next slice (towards the glass)"><i class="bi bi-chevron-right"></i></button>
+          </div>
+          <div class="sub-channel-row"><div class="sub-channels tv-channels"></div></div>
+          <div class="sub-line"><label title="Darkest shown value (percentile)">Black</label><input type="range" class="form-range sub-lo" min="0" max="20" step="0.1" value="0.1"></div>
+          <div class="sub-line"><label title="Brightest shown value (percentile)">White</label><input type="range" class="form-range sub-hi" min="80" max="100" step="0.1" value="99.9"></div>
+        </section>
+        <section class="sub-box">
+          <h4><span class="sub-n sub-n-1">1</span> Mark the substrate</h4>
+          <div class="sub-big-row"><span class="sub-big sub-mark-z"></span><span class="sub-hint">first slice of the glass<br>(slice shown now)</span></div>
+          {% if can_edit %}<button type="button" class="btn btn-warning btn-sm w-100 sub-mark-btn"><i class="bi bi-flag-fill"></i> Save mark <span class="sub-mark-ratio"></span></button>{% endif %}
+          <div class="sub-saved"></div>
+        </section>
+        <section class="sub-box">
+          <h4><span class="sub-n sub-n-2">2</span> Remove substrate slices</h4>
+          <div class="sub-plan"></div>
+          {% if can_edit %}
+          <div class="form-check"><input class="form-check-input" type="checkbox" id="sub-siblings" checked><label class="form-check-label" for="sub-siblings">All channels of this image</label></div>
+          <div class="form-check"><input class="form-check-input" type="checkbox" id="sub-entry" checked><label class="form-check-label" for="sub-entry">Record in the notebook</label></div>
+          <button type="button" class="btn btn-sm w-100 sub-remove-btn" disabled><i class="bi bi-scissors"></i> <span>Create new TIFFs</span></button>
+          {% endif %}
+          <div class="sub-hint mt-1">The original files are not changed.</div>
+        </section>
+        <section class="sub-box sub-box-last">
+          <h4><i class="bi bi-check2-circle"></i> Result</h4>
+          <div class="sub-result"></div>
+          <div class="sub-status"></div>
+        </section>
+      </aside>
     </div>
-    <div class="d-flex align-items-center justify-content-between mt-3 mb-1">
-      <div class="eln-section-title mb-0">Substrate per image</div>
-      {% if can_edit %}<form method="post" action="{% url 'analysis:substrate_notebook' experiment.pk %}">{% csrf_token %}
-        <button class="btn btn-sm btn-success" type="submit"><i class="bi bi-journal-plus"></i> Add table to notebook</button></form>{% endif %}
+
+    {# "Choose": the z-stacks of this experiment, with where each one is in the work #}
+    <div class="modal fade" id="sub-pick-modal" tabindex="-1" aria-labelledby="sub-pick-title">
+      <div class="modal-dialog modal-xl modal-dialog-scrollable"><div class="modal-content">
+        <div class="modal-header"><h2 class="modal-title fs-5" id="sub-pick-title">Choose a z-stack</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+        <div class="modal-body"><div class="tv-pick-grid">
+          {% for a in stack_files %}
+          <button type="button" class="tv-pick-tile sub-pick-tile" data-sub-file="{{ a.pk }}" data-bs-dismiss="modal" title="{{ a.original_name }}">
+            <img src="{% url 'analysis:tiff_plane' experiment.pk a.pk %}?mip=1&amp;size=160" alt="" loading="lazy">
+            {% with s=a.sub_status %}{% if s %}<span class="sub-badge sub-badge-{{ s.0 }}">{% if s.0 == "done" %}<i class="bi bi-check-lg"></i> done {{ s.1 }}{% elif s.0 == "covered" %}{{ s.1 }} (other channel){% else %}marked {{ s.1 }}{% endif %}</span>{% endif %}{% endwith %}
+            <span class="tv-pick-name">{{ a.original_name }}</span>
+            <span class="tv-pick-meta">{{ a.size|filesizeformat }} · {{ a.uploaded_at|date:"Y-m-d" }}</span>
+          </button>
+          {% endfor %}
+        </div></div>
+      </div></div>
     </div>
-    <table class="table table-sm eln-table sub-table">
-      <thead><tr><th>Image</th><th title="Slice where the substrate starts / total slices">Substrate / total</th><th>Removed</th><th>Kept</th><th>Channel</th><th>Notes</th><th>Marked</th><th></th></tr></thead>
-      <tbody>
-        {% for m in substrate_marks %}
-        <tr data-file="{{ m.file_id }}"><td>{{ m.file.original_name }}</td><td class="fw-semibold">{{ m.ratio }}</td><td>{{ m.removed }}</td><td>{{ m.kept|default:"—" }}</td>
-          <td>{{ m.channel }}</td><td class="small">{{ m.notes }}</td><td class="small text-muted">{{ m.marked_at|date:"Y-m-d H:i" }} · {{ m.marked_by }}</td>
-          <td>{% if can_edit %}<button type="button" class="btn btn-link btn-sm text-danger p-0 sub-delete" data-url="{% url 'analysis:substrate_delete' experiment.pk m.pk %}" title="Remove this mark"><i class="bi bi-x-lg"></i></button>{% endif %}</td></tr>
-        {% empty %}
-        <tr class="sub-empty"><td colspan="8" class="text-muted small">No substrate marked yet.</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
     {% else %}
-    <div class="tv-empty"><i class="bi bi-layers-half"></i><p>No TIFF z-stack in this experiment yet. Convert an .nd2 file or upload a TIFF first.</p></div>
+    <div class="tv-empty"><i class="bi bi-layers-half"></i><p>No TIFF z-stack in this experiment yet. Convert an .nd2 file or upload a TIFF stack.</p>
+      {% if can_edit %}<button type="button" class="btn btn-sm btn-primary sub-upload-btn"><i class="bi bi-upload"></i> Upload a TIFF stack</button>{% endif %}</div>
+    {% endif %}
+    {% if can_edit %}
+    <form class="sub-upload-form" method="post" enctype="multipart/form-data" action="{% url 'analysis:view_upload' experiment.pk %}"
+          data-upload-progress="Upload complete. Checking the image..." hidden>
+      {% csrf_token %}
+      <input type="hidden" name="next" value="substrate"><input type="hidden" name="category" value="image">
+      <input type="hidden" name="description" value="Uploaded in the substrate tool">
+      <input type="file" name="files" accept=".tif,.tiff" class="sub-upload-input">
+    </form>
     {% endif %}
   </section>
+
 
 </div>

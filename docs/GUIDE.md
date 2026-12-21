@@ -1627,3 +1627,49 @@ After trying the true scale (Step 49), Lesly found the side views unreadable and
 - Image viewer (`layoutSides()` in `tiff-viewer.js`) and Mark substrate (`layout()` in `substrate.js`) both draw side views with this factor, using one scale for both directions. When a view does not fit its frame, it gets smaller as a whole: the Z factor never changes.
 - Files without pixel size or z-step cannot be scaled. Their side views fill the frame and say "Z stretched (no z calibration)".
 - The "True Z scale" switch of Step 49 was removed.
+
+## Step 51. Step 3 of the TNT workflow: remove the substrate slices
+
+The lab protocol (step 3, "new images from the substrate on") does this in Fiji: open the WGA and DAPI images, delete the slices from the first substrate slice to the end with *Image › Stacks › Delete Slice*, then *File › Save As › Tiff* in another folder. In the ELN this is the new tool card **Remove substrate slices**.
+
+**What it does.** For each image marked in step 2 (for example 26/29), it keeps slices 1 to 25 and writes them to a **new** TIFF named `<name>_z1-25.tif`. The original file is never changed. By default the other files of the same image are trimmed too: the other channel files (e.g. DAPI) and the multipage file made by the same conversion. They have the same z-stack, so the one mark made on WGA applies to them, as in the protocol.
+
+**How it works.**
+- `analysis/substack.py`, `keep_first_slices()`: reads the stack (memory-mapped when possible), takes slices `0 .. keep-1` along the Z axis with NumPy, and writes an ImageJ TIFF. Pixel values and dtype are copied (no rescaling). Unit, z-step and pixel size come from the original. The ImageJ "Info" text keeps the exact .nd2 calibration (Step 47) plus a `substrate_removed` record (source file and checksum, mark, kept and removed slices, run number).
+- `analysis/services.py`, `run_remove_substrate()`: one `AnalysisRun` with workflow `remove_substrate`. It is all or nothing, like the conversion: if one file fails (for example a file with a different number of slices than the mark), no new file is kept and the reason is shown. Each new file is an `AnalysisOutput` of kind `substack`, with `source` = the original TIFF. Optionally a "Protocol step" notebook entry with a table and the new files attached.
+- `substrate_siblings(mark)` finds the other files of the same image (same conversion run, same source, same position).
+- `exact_calibration()` moved from views.py to services.py. For a trimmed file it looks back at the file it was cut from.
+- Viewer: the Image details "Origin" says "Remove substrate slices", and the (i) provenance shows the mark, the kept and removed slices and the source checksum. Trimmed files are not offered again in **Mark substrate**.
+- Migration `analysis/0003` only adds the new choices (run `python manage.py migrate`).
+
+**Guess to check with a real stack:** I assumed every channel file of an image has the same number of slices as the marked file (true for files made by one conversion). If not, the run stops and saves nothing.
+
+## Step 52. One substrate tool: ① mark, ② remove
+
+Lesly asked to join the "Mark substrate" and "Remove substrate slices" cards. In the protocol they are one job: a mark is only useful once the slices are removed. Now there is one card, **Substrate: mark and remove**, and the tool has two parts:
+
+1. **Mark the substrate.** The four panes, the same as before (Steps 42–44).
+2. **Remove the substrate slices.** This table replaces the old "Substrate per image" table. One row per marked image: mark, removed and kept slices, files that will be trimmed (the marked file, plus the other channels and the multipage file of the same image), and the new files already made. A row is "done" (green) when the new files match the current mark, and "to do again" when the mark changed after trimming. Stacks that are not marked and not covered by a mark are listed in grey. Tick the rows, then click **Remove substrate slices of the ticked images (n)**.
+
+**How it works.**
+- `_trim_row.html` draws one row. `trim_row(mark)` and `trim_rows()` in `analysis/views.py` prepare the data.
+- Saving a mark answers with `row_html` (the new row) and `covered` (the ids of the files of the same image). Removing a mark answers with grey rows for the files that are free again. `substrate.js` (`replaceRow`) puts these rows in the table, so it follows your marks without a page reload. Removing a mark keeps the trimmed files.
+- Marking and trimming stay two separate clicks on purpose: making new files is a deliberate step, and you can correct a mark first.
+- After a run the page opens on part ② (`?tool=substrate&part=remove`). Old links with `?tool=trim` open this tool.
+- "Add table to notebook" now also lists the new files of each image.
+
+## Step 53. A simpler substrate tool: one image, one panel
+
+Lesly found the tool still too busy: the list of z-stacks on the left and the table at the bottom repeated file names without helping. Now the tool works on **one image at a time**. On the left there are only the four views. On the right there is one panel, read from top to bottom in the order of the work (the same idea as the "Image details" panel of the viewer):
+
+1. **Image**: name and key facts (size, slices, channels, bit depth). **Choose** opens a picker with thumbnails; a badge on each one says "marked 13/15", "done 13/15" or "(other channel)". **Upload** sends a TIFF stack and opens it here (`next=substrate` in `ViewerUploadView`). Under the buttons: which other files the mark also applies to.
+2. **Display**: slice (slider and arrows), channel, black and white contrast.
+3. **① Mark the substrate**: the slice shown, in big type, and **Save mark**. Below: the saved mark, who and when, and "remove mark".
+4. **② Remove substrate slices**: keep / remove, two options, and **Create new TIFFs**. The button stays off until a mark is saved.
+5. **Result**: the new files with links to the viewer, "to do again" when the mark changed after the last run, or "not done yet".
+
+**How it works.**
+- `substrate_state(experiment, file)` in `analysis/views.py` builds what the panel shows for one image. If the file has no mark of its own but another channel of the same image does (e.g. DAPI, marked on WGA), that mark is used. `GET /<pk>/analysis/substrate/file/<id>/` returns it. Saving a mark, removing it, and removing the slices all answer with the new state, so the panel changes at once.
+- `SubstrateRemoveView` answers JSON when asked (`Accept: application/json`); without JavaScript it still redirects to the tool.
+- The tool opens on `?file=<id>` if given, otherwise on the image that most needs work (marked but not done, then not marked).
+- Removed: the list of z-stacks, the bottom table and its "Add table to notebook" button (`SubstrateNotebookView`). The record stays: each run writes a notebook entry with the table of new files (if "Record in the notebook" is ticked), and the (i) button of the viewer shows the full provenance.

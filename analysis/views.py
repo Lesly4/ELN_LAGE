@@ -26,9 +26,10 @@ from projects.permissions import ExperimentAccessMixin, Role, has_role, visible
 from . import tiffview
 from .forms import Nd2ToTiffForm, ViewerUploadForm
 from .models import AnalysisOutput, AnalysisRun, SubstrateMark
-from .services import FIXED_LABELS, FIXED_SETTINGS, run_nd2_to_tiff
+from .services import (FIXED_LABELS, FIXED_SETTINGS, exact_calibration, run_nd2_to_tiff, run_remove_substrate,
+                       image_files, substrate_siblings)
 
-TOOLS = ("convert", "viewer", "substrate")  # the cards of the Analysis tab
+TOOLS = ("convert", "viewer", "substrate", "trim")  # "trim" = old link, opens "substrate"  # the cards of the Analysis tab
 
 
 OTHER_IMAGES_MAX = 500  # images listed from the user's other experiments (newest first)
@@ -86,19 +87,93 @@ def tab_context(request, experiment):
     tool = request.GET.get("tool", "")
     if tool not in TOOLS:
         tool = "convert" if convert.isdigit() else "viewer" if view_file.isdigit() else ""
+    if tool == "trim":  # step 3 used to be its own card: it is now part ② of the substrate tool
+        tool = "substrate"
+    stack_files = [f for f in files if f.is_tiff and not (
+        f.made_by and f.made_by.workflow == AnalysisRun.Workflow.REMOVE_SUBSTRATE)]  # trimmed files are not marked again
+    status = substrate_status(experiment, stack_files)
+    marked_ids = set(experiment.substrate_marks.values_list("file_id", flat=True))
+    for f in stack_files:
+        f.sub_status = status.get(f.pk)
+    asked = request.GET.get("file", "")
+    order = {"marked": 0, None: 1, "covered": 2, "done": 3}  # open first what still needs work
+    first = next((f for f in stack_files if str(f.pk) == asked), None) or (
+        min(stack_files, key=lambda f: order[(f.sub_status or (None,))[0]]) if stack_files else None)
     return {
         "tool": tool,
+        "sub_first": first,
+        "trimmed_count": sum(1 for f in stack_files if f.sub_status and f.sub_status[0] == "done"
+                             and f.pk in marked_ids),
         "nd2_form": Nd2ToTiffForm(experiment=experiment, initial={"inputs": [int(convert)]} if convert.isdigit() else None),
         "fixed_settings": [(FIXED_LABELS[k], v) for k, v in FIXED_SETTINGS.items()],
         "viewer_files": files,
         "other_images": other_images(request.user, experiment),
         "viewer_upload_categories": Attachment.Category.choices,
         "entry_type_choices": Entry.EntryType.choices,
-        "stack_files": [f for f in files if f.is_tiff],
+        "stack_files": stack_files,
         "substrate_marks": list(experiment.substrate_marks.select_related("file", "marked_by")
                                 .filter(file__is_deleted=False)),
         "view_file": view_file if view_file.isdigit() else "",
         "show_info": request.GET.get("info") == "1",
+    }
+
+
+def made_from(files):
+    """Trimmed files (step 3) already made from these files, newest first."""
+    return list(AnalysisOutput.objects.filter(source__in=files, kind=AnalysisOutput.Kind.SUBSTACK,
+                                              file__is_deleted=False, run__status=AnalysisRun.Status.SUCCESS)
+                .select_related("file", "source", "run").order_by("-run__started_at", "file__original_name"))
+
+
+def removed_from(output):
+    """First removed slice of a trimmed file (from its run record)."""
+    return (output.run.input_info.get(str(output.source_id)) or {}).get("removed", [None])[0]
+
+
+def substrate_status(experiment, stack_files):
+    """file id -> short status for the badges of the "Choose" picker:
+    ("done", "13/15") | ("marked", "13/15") | ("covered", "13/15") | absent (nothing yet)."""
+    status = {}
+    for mark in experiment.substrate_marks.select_related("file").filter(file__is_deleted=False):
+        files = substrate_siblings(mark)
+        done = any(removed_from(o) == mark.substrate_start for o in made_from(files))
+        for f in files:
+            if f.pk == mark.file_id:
+                status[f.pk] = ("done" if done else "marked", mark.ratio)
+            else:
+                status.setdefault(f.pk, ("done" if done else "covered", mark.ratio))
+    return status
+
+
+def substrate_state(experiment, attachment):
+    """Everything the right-hand panel of the substrate tool shows for one image (JSON)."""
+    mark = SubstrateMark.objects.filter(file=attachment).select_related("marked_by").first()
+    covering = None
+    if not mark:  # e.g. the DAPI file of an image whose WGA file is marked
+        for other in experiment.substrate_marks.select_related("file", "marked_by").filter(file__is_deleted=False):
+            if attachment.pk in {f.pk for f in substrate_siblings(other)}:
+                covering = other
+                break
+    use = mark or covering
+    files = substrate_siblings(use) if use else image_files(attachment)
+    made = made_from(files)
+    current = [o for o in made if use and removed_from(o) == use.substrate_start]
+    view = lambda o: {"name": o.file.original_name, "url": tab_url(experiment, view=o.file.pk)}
+    return {
+        "file": attachment.pk,
+        "name": attachment.original_name,
+        "others": [f.original_name for f in files if f.pk != attachment.pk],
+        "mark": None if not use else {
+            "id": use.pk, "start": use.substrate_start, "total": use.total_slices, "ratio": use.ratio,
+            "kept": use.kept, "removed": use.removed, "channel": use.channel,
+            "on": use.file.original_name, "own": use is mark, "by": str(use.marked_by),
+            "at": timezone.localtime(use.marked_at).strftime("%Y-%m-%d %H:%M"),
+            "delete": reverse("analysis:substrate_delete", args=[experiment.pk, use.pk]),
+        },
+        "can_trim": bool(use and use.substrate_start > 1),
+        "done": bool(current),
+        "made": [view(o) for o in current],
+        "older": bool(made) and not current,  # trimmed with an earlier mark
     }
 
 
@@ -163,12 +238,13 @@ class ViewerUploadView(LoginRequiredMixin, ExperimentAccessMixin, View):
 
     def post(self, request, pk):
         experiment = get_object_or_404(Experiment, pk=pk)
+        back = "substrate" if request.POST.get("next") == "substrate" else "viewer"
         form = ViewerUploadForm(request.POST, request.FILES)
         if not form.is_valid():
             for errors in form.errors.values():
                 for error in errors:
                     messages.error(request, error)
-            return redirect(tab_url(experiment, tool="viewer"))
+            return redirect(tab_url(experiment, tool=back))
         saved, first_pk = [], None
         try:
             with transaction.atomic():
@@ -192,9 +268,11 @@ class ViewerUploadView(LoginRequiredMixin, ExperimentAccessMixin, View):
             for name in saved:  # the database rows were rolled back; remove the files too
                 storage.delete(name)
             messages.error(request, f"Nothing was uploaded. {exc}")
-            return redirect(tab_url(experiment, tool="viewer"))
+            return redirect(tab_url(experiment, tool=back))
         n = len(saved)
         messages.success(request, f"{n} image{'s' if n > 1 else ''} uploaded. You can also find {'them' if n > 1 else 'it'} in the Files tab.")
+        if request.POST.get("next") == "substrate":  # uploaded from the substrate tool: open it there
+            return redirect(tab_url(experiment, tool="substrate", file=first_pk))
         return redirect(tab_url(experiment, tool="viewer", view=first_pk))
 
 
@@ -252,6 +330,7 @@ class TiffInfoView(TiffMixin, View):
             "value": reverse("analysis:tiff_value", args=[pk, attachment.pk]),
             "origin": _origin(attachment),
         })
+        exact_calibration(info, attachment)
         return JsonResponse(info)
 
 
@@ -259,7 +338,8 @@ def _origin(attachment):
     """Short "where does it come from" for the image details panel (the (i) button has the full record)."""
     output = AnalysisOutput.objects.filter(file=attachment).select_related("run", "source").first()
     if output:
-        return {"kind": "conversion", "run": output.run.pk,
+        return {"kind": "conversion" if output.run.workflow == AnalysisRun.Workflow.ND2_TO_TIFF else "substrate",
+                "workflow": output.run.get_workflow_display(), "run": output.run.pk,
                 "source": output.source.original_name if output.source else "",
                 "date": timezone.localtime(output.run.started_at).strftime("%Y-%m-%d") if output.run.started_at else ""}
     return {"kind": "upload", "by": str(attachment.uploaded_by or ""),
@@ -487,7 +567,7 @@ class SubstrateSaveView(LoginRequiredMixin, ExperimentAccessMixin, View):
                              "ratio": mark.ratio, "kept": mark.kept, "removed": mark.removed,
                              "channel": mark.channel, "by": str(request.user),
                              "at": timezone.localtime(mark.marked_at).strftime("%Y-%m-%d %H:%M"),
-                             "created": created})
+                             "created": created, "state": substrate_state(experiment, attachment)})
 
 
 class SubstrateDeleteView(LoginRequiredMixin, ExperimentAccessMixin, View):
@@ -495,34 +575,47 @@ class SubstrateDeleteView(LoginRequiredMixin, ExperimentAccessMixin, View):
 
     def post(self, request, pk, mark_pk):
         mark = get_object_or_404(SubstrateMark, pk=mark_pk, experiment_id=pk)
+        file = mark.file
         mark.delete()
-        return JsonResponse({"deleted": mark_pk})
+        shown = request.POST.get("file", "")
+        shown = Attachment.objects.filter(pk=shown, experiment_id=pk).first() if shown.isdigit() else None
+        return JsonResponse({"deleted": mark_pk, "file": file.pk, "state": substrate_state(file.experiment, shown or file)})
 
 
-class SubstrateNotebookView(LoginRequiredMixin, ExperimentAccessMixin, View):
-    """Write the table of substrate marks into a new notebook entry
-    (replaces the numbers written by hand in the lab book)."""
+class SubstrateRemoveView(LoginRequiredMixin, ExperimentAccessMixin, View):
+    """Step 3 of the TNT workflow: remove the marked substrate slices into new TIFFs."""
 
     required_role = Role.EDITOR
 
     def post(self, request, pk):
         experiment = get_object_or_404(Experiment, pk=pk)
-        marks = list(experiment.substrate_marks.select_related("file", "marked_by").filter(file__is_deleted=False))
+        ids = [int(i) for i in request.POST.getlist("marks") if i.isdigit()]
+        marks = list(experiment.substrate_marks.select_related("file").filter(pk__in=ids, file__is_deleted=False))
         if not marks:
-            messages.error(request, "No substrate marked yet.")
+            if "application/json" in request.headers.get("Accept", ""):
+                return JsonResponse({"ok": False, "message": "Save a mark first."}, status=400)
+            messages.error(request, "Save a mark first.")
             return redirect(tab_url(experiment, tool="substrate"))
-        rows = "".join(
-            f"<tr><td>{escape(m.file.original_name)}</td><td>{m.ratio}</td><td>{m.removed}</td><td>{m.kept or '—'}</td>"
-            f"<td>{escape(m.channel)}</td><td>{escape(m.notes)}</td></tr>"
-            for m in marks
+        run = run_remove_substrate(
+            experiment, request.user, marks, include_siblings=request.POST.get("include_siblings") == "on",
+            add_entry=request.POST.get("add_entry") == "on", notes=request.POST.get("notes", "")[:500],
         )
-        content = (
-            "<p><strong>Substrate selection</strong> (slices of the glass, removed before counting TNTs)</p>"
-            "<table><thead><tr><th>Image</th><th>Substrate starts / total</th><th>Removed</th><th>Kept</th>"
-            f"<th>Channel</th><th>Notes</th></tr></thead><tbody>{rows}</tbody></table>"
-            "<p>Marked in the side views (XZ / YZ) of the ELN image viewer.</p>"
-        )
-        entry = Entry.objects.create(experiment=experiment, entry_type=Entry.EntryType.PROTOCOL,
-                                     content=sanitize(content), author=request.user)
-        messages.success(request, f"Substrate table ({len(marks)} image{'s' if len(marks) > 1 else ''}) added to the notebook.")
-        return redirect(f"{experiment.get_absolute_url()}#entry-{entry.pk}")
+        ok = run.status == AnalysisRun.Status.SUCCESS
+        n = run.outputs.count()
+        text = (f"{n} new TIFF file{'s' if n != 1 else ''} saved (the original files are unchanged)."
+                if ok else f"Nothing was saved. {failure_reason(run)}")
+        if "application/json" in request.headers.get("Accept", ""):
+            shown = request.POST.get("file", "")
+            shown = Attachment.objects.filter(pk=shown, experiment=experiment).first() if shown.isdigit() else None
+            return JsonResponse({"ok": ok, "message": text, "run": run.pk,
+                                 "state": substrate_state(experiment, shown or marks[0].file)}, status=200 if ok else 400)
+        (messages.success if ok else messages.error)(request, text)
+        return redirect(tab_url(experiment, tool="substrate", file=marks[0].file_id))
+
+
+class SubstrateStateView(TiffMixin, View):
+    """GET: the state of one image in the substrate tool (mark, files covered, new files)."""
+
+    def get(self, request, pk, file_pk):
+        attachment = self.tiff(pk, file_pk)
+        return JsonResponse(substrate_state(attachment.experiment, attachment))

@@ -19,6 +19,7 @@ from django.db import models
 class AnalysisRun(models.Model):
     class Workflow(models.TextChoices):
         ND2_TO_TIFF = "nd2_to_tiff", "Convert Nikon .nd2 to TIFF"
+        REMOVE_SUBSTRATE = "remove_substrate", "Remove substrate slices"
 
     class Status(models.TextChoices):
         SUCCESS = "success", "Finished"
@@ -70,6 +71,7 @@ class AnalysisOutput(models.Model):
     class Kind(models.TextChoices):
         MULTIPAGE = "multipage", "All channels (multipage TIFF)"
         CHANNEL = "channel", "One channel (mono TIFF)"
+        SUBSTACK = "substack", "Slices above the substrate"
 
     run = models.ForeignKey(AnalysisRun, on_delete=models.CASCADE, related_name="outputs")
     file = models.ForeignKey("experiments.Attachment", on_delete=models.CASCADE, related_name="produced_by")

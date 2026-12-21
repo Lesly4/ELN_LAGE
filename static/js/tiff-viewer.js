@@ -487,6 +487,7 @@
       const o = info.origin || {};
       $(".tv-origin").innerHTML = "<h4>Origin</h4>"
         + (o.kind === "conversion" ? row("Made from", `<small>${esc(o.source || "converted file")}</small>`) + row("Converted", esc(o.date)) + row("Run", `#${o.run}`)
+           : o.kind === "substrate" ? row("Made from", `<small>${esc(o.source)}</small>`) + row("Step", esc(o.workflow)) + row("Date", esc(o.date)) + row("Run", `#${o.run}`)
            : row("Uploaded", esc(o.date)) + (o.by ? row("By", esc(o.by)) : ""))
         + '<button type="button" class="btn btn-link tv-origin-more"><i class="bi bi-info-circle"></i> Full provenance</button>';
       $(".tv-origin-more").addEventListener("click", () => setInfo(true));

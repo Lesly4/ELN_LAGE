@@ -1,0 +1,28 @@
+{% comment %}
+One row of "② Remove the substrate slices" (substrate tool). Context: experiment, can_edit and
+either row (from analysis.views.trim_row) or unmarked (a z-stack not marked yet).
+Also sent back as JSON (row_html) after a mark is saved or removed, so the table follows at once.
+{% endcomment %}
+{% if row %}{% with m=row.mark %}
+<tr data-file="{{ m.file_id }}" data-start="{{ m.substrate_start }}" class="{% if row.done %}trim-done{% else %}trim-todo{% endif %}">
+  <td>{% if can_edit and row.can_trim %}<input type="checkbox" class="form-check-input" name="marks" value="{{ m.pk }}" title="Remove the substrate slices of this image"{% if not row.done %} checked{% endif %}>{% endif %}</td>
+  <td class="fw-semibold">{{ m.file.original_name }}{% if m.notes %}<div class="small text-muted fw-normal">{{ m.notes }}</div>{% endif %}</td>
+  <td class="fw-semibold">{{ m.ratio }}</td>
+  <td>{{ m.removed }}</td>
+  <td>{% if row.can_trim %}{{ m.kept }}{% else %}<span class="text-danger small">none (substrate at slice 1)</span>{% endif %}</td>
+  <td class="small">{% for f in row.files %}<div class="{% if forloop.first %}fw-semibold{% else %}trim-sibling{% endif %}">{{ f.original_name }}</div>{% endfor %}</td>
+  <td class="small">
+    {% for o in row.made %}<div><a href="{{ experiment.get_absolute_url }}?view={{ o.file.pk }}#analysis" title="Open in the viewer"><i class="bi bi-eye"></i> {{ o.file.original_name }}</a></div>{% endfor %}
+    {% if row.done %}<span class="text-success"><i class="bi bi-check-circle-fill"></i> done</span>
+    {% elif row.made %}<span class="badge text-bg-warning">to do again</span> <span class="text-muted">the mark changed after trimming</span>
+    {% else %}<span class="badge text-bg-warning">to do</span>{% endif %}
+  </td>
+  <td class="small text-muted">{{ m.channel }}<br>{{ m.marked_at|date:"Y-m-d H:i" }} · {{ m.marked_by }}</td>
+  <td>{% if can_edit %}<button type="button" class="btn btn-link btn-sm text-danger p-0 sub-delete" data-url="{% url 'analysis:substrate_delete' experiment.pk m.pk %}" title="Remove this mark (trimmed files are kept)"><i class="bi bi-x-lg"></i></button>{% endif %}</td>
+</tr>
+{% endwith %}{% elif unmarked %}
+<tr data-file="{{ unmarked.pk }}" class="trim-unmarked">
+  <td></td><td class="text-muted">{{ unmarked.original_name }}</td>
+  <td colspan="5" class="small text-muted">Not marked yet: choose it in the list of z-stacks and mark it in ①.</td><td></td><td></td>
+</tr>
+{% endif %}

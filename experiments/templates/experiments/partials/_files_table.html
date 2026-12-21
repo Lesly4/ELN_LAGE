@@ -20,7 +20,7 @@
             <td class="text-nowrap small">{{ a.size|filesizeformat }}</td>
             <td class="small text-nowrap">{{ a.uploaded_at|date:"Y-m-d H:i" }}<br><span class="text-muted">{{ a.uploaded_by }}</span></td>
             <td><code class="small" title="{{ a.sha256 }}">{{ a.sha256|slice:":12" }}…</code></td>
-            <td class="text-end text-nowrap entry-actions">{% if a.is_tiff %}<a href="?view={{ a.pk }}#analysis" title="Show in the image viewer"><i class="bi bi-eye"></i></a>
+            <td class="text-end text-nowrap entry-actions">{% if a.is_viewable_image %}<a href="?view={{ a.pk }}#analysis" title="Show in the image viewer"><i class="bi bi-eye"></i></a>
               <a href="?view={{ a.pk }}&amp;info=1#analysis" title="Where does this file come from? (provenance)"><i class="bi bi-info-circle"></i></a>
               {% endif %}{% if can_edit %}{% if a.is_nd2 %}<a href="{% url 'analysis:nd2_to_tiff' experiment.pk %}?file={{ a.pk }}" title="Convert to TIFF"><i class="bi bi-arrow-repeat"></i></a>
               {% endif %}<a href="{% url 'experiments:attachment_update' experiment.pk a.pk %}" title="Edit information"><i class="bi bi-pencil"></i></a>

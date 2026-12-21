@@ -557,14 +557,11 @@ class SubstrateTests(TiffTestBase):
         self.assertEqual(self.client.post(save, {"file": stack.pk, "start": 9}).status_code, 400)  # beyond the stack
         page = self.client.get(self.experiment.get_absolute_url())
         self.assertContains(page, 'data-open-tool="substrate"')
-        self.assertContains(page, "1 of 1 stack marked")
-        response = self.client.post(reverse("analysis:substrate_notebook", args=[self.experiment.pk]))
-        entry = Entry.objects.get()
-        self.assertRedirects(response, f"{self.experiment.get_absolute_url()}#entry-{entry.pk}", fetch_redirect_response=False)
-        self.assertIn("<td>4/4</td>", entry.content)
-        self.assertIn("<table", entry.content)
+        self.assertContains(page, "1 image marked")
+        self.assertContains(page, "marked 4/4")  # badge in the "Choose" picker
         mark = SubstrateMark.objects.get()
-        self.client.post(reverse("analysis:substrate_delete", args=[self.experiment.pk, mark.pk]))
+        state = self.client.post(reverse("analysis:substrate_delete", args=[self.experiment.pk, mark.pk])).json()["state"]
+        self.assertIsNone(state["mark"])
         self.assertFalse(SubstrateMark.objects.exists())
 
     def test_viewer_role_cannot_mark(self):
@@ -616,3 +613,171 @@ class OrthogonalViewerTests(TiffTestBase):
         self.assertContains(page, 'class="tv-details"')
         self.assertContains(page, 'data-pane="xz"')
         self.assertNotContains(page, "tv-meta")
+
+
+class ExactPixelSizeTests(TiffTestBase):
+    """Lesly (2026-12-21): pixel size and z-step are shown exactly as in the original .nd2."""
+
+    def test_converter_keeps_exact_nd2_values(self):
+        from . import tiffview
+        odd = (0.10359907150268555, 0.10359907150268555, 0.49999999999)
+        image = fake_image(axes="ZCYX", shape=(3, 2, 10, 12))
+        image.pixel_size_um = odd
+        path = converters.nd2_to_tiff(image, self.tmp, "exact")[0].path
+        info = tiffview.describe(path)
+        self.assertEqual(info["pixel_size_um"], odd[0])  # equal, not almost equal
+        self.assertEqual(info["z_step_um"], odd[2])
+        self.assertEqual(info["pixel_size_source"], "nd2")
+
+    def test_plain_tiff_uses_its_resolution_tag(self):
+        from . import tiffview
+        tifffile.imwrite(self.tmp / "plain.tif", np.zeros((2, 8, 8), "uint16"), imagej=True,
+                         resolution=(1 / 0.25, 1 / 0.25), metadata={"axes": "ZYX", "unit": "um", "spacing": 1.0})
+        info = tiffview.describe(self.tmp / "plain.tif")
+        self.assertAlmostEqual(info["pixel_size_um"], 0.25)
+        self.assertEqual(info["pixel_size_source"], "tiff")
+
+    def test_files_converted_before_the_fix_use_the_run_record(self):
+        from django.utils import timezone
+        from .models import AnalysisOutput, AnalysisRun
+        tifffile.imwrite(self.tmp / "old.tif", np.zeros((2, 8, 8), "uint16"), imagej=True,
+                         resolution=(1 / 0.1036, 1 / 0.1036), metadata={"axes": "ZYX", "unit": "um", "spacing": 0.5})
+        old = self.attach(self.tmp / "old.tif")
+        nd2 = self.attach(self.tmp / "old.tif")  # stands for the original .nd2
+        run = AnalysisRun.objects.create(
+            experiment=self.experiment, workflow=AnalysisRun.Workflow.choices[0][0], status="success",
+            started_by=self.user, started_at=timezone.now(),
+            input_info={str(nd2.pk): {"pixel_size_um": [0.10359907150268555, 0.10359907150268555, 0.5000000001]}})
+        AnalysisOutput.objects.create(run=run, file=old, source=nd2, kind="multipage")
+        info = self.client.get(reverse("analysis:tiff_info", args=[self.experiment.pk, old.pk])).json()
+        self.assertEqual(info["pixel_size_um"], 0.10359907150268555)
+        self.assertEqual(info["z_step_um"], 0.5000000001)
+        self.assertEqual(info["pixel_size_source"], "nd2")
+
+
+class RemoveSubstrateTests(TestCase):
+    """Step 3 of the TNT workflow: keep slices 1..start-1 in new TIFFs (Fiji: Delete Slice + Save As)."""
+
+    def setUp(self):
+        self.media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.media, True)
+        media_override = override_settings(MEDIA_ROOT=self.media)
+        media_override.enable()
+        self.addCleanup(media_override.disable)
+        self.user = User.objects.create_user("tina", password="pw-test-123")
+        self.client.force_login(self.user)
+        self.experiment = Experiment.objects.create(project=default_project(), title="T", responsible=self.user, created_by=self.user)
+        self.image = fake_image(axes="ZCYX", shape=(5, 2, 12, 16))
+        self.image.pixel_size_um = (0.10359907150268555, 0.10359907150268555, 0.49999999999)
+        with mock.patch("analysis.converters.read_nd2", return_value=self.image):
+            self.client.post(reverse("analysis:nd2_to_tiff", args=[self.experiment.pk]), {
+                "new_files": SimpleUploadedFile("ctrl.nd2", b"nd2"), "multipage": "on", "per_channel": "on"})
+        self.wga = Attachment.objects.get(original_name="ctrl_C2-WGA_488.tif")
+        self.dapi = Attachment.objects.get(original_name="ctrl_C1-DAPI.tif")
+        self.multi = Attachment.objects.get(original_name="ctrl.tif")
+        self.mark = SubstrateMark.objects.create(experiment=self.experiment, file=self.wga, substrate_start=4,
+                                                 total_slices=5, channel="WGA 488", marked_by=self.user)
+        self.url = reverse("analysis:substrate_remove", args=[self.experiment.pk])
+
+    def test_keeps_slices_above_the_substrate_for_every_channel(self):
+        from . import tiffview
+        originals = {a.pk: a.sha256 for a in (self.wga, self.dapi, self.multi)}
+        response = self.client.post(self.url, {"marks": [self.mark.pk], "include_siblings": "on", "add_entry": "on"})
+        self.assertRedirects(response, f"{self.experiment.get_absolute_url()}?tool=substrate&file={self.wga.pk}#analysis",
+                             fetch_redirect_response=False)
+        run = AnalysisRun.objects.get(workflow="remove_substrate")
+        self.assertEqual(run.status, "success", run.log)
+        names = sorted(o.file.original_name for o in run.outputs.all())
+        self.assertEqual(names, ["ctrl_C1-DAPI_z1-3.tif", "ctrl_C2-WGA_488_z1-3.tif", "ctrl_z1-3.tif"])
+        wga_cut = run.outputs.get(source=self.wga).file
+        dapi_cut = run.outputs.get(source=self.dapi).file
+        multi_cut = run.outputs.get(source=self.multi).file
+        # Same pixels as slices 1-3 of the original, nothing rescaled.
+        self.assertTrue(np.array_equal(tifffile.imread(wga_cut.file.path), self.image.array[:3, 1]))
+        self.assertTrue(np.array_equal(tifffile.imread(dapi_cut.file.path), self.image.array[:3, 0]))
+        self.assertTrue(np.array_equal(tifffile.imread(multi_cut.file.path), self.image.array[:3]))
+        self.assertEqual(tifffile.imread(wga_cut.file.path).dtype, np.uint16)
+        # Exact calibration carried over; the record of what was removed is in the file.
+        info = tiffview.describe(wga_cut.file.path)
+        self.assertEqual((info["z"], info["pixel_size_um"], info["z_step_um"]), (3, 0.10359907150268555, 0.49999999999))
+        with tifffile.TiffFile(wga_cut.file.path) as tif:
+            record = json.loads(tif.imagej_metadata["Info"])["substrate_removed"]
+        self.assertEqual((record["kept_slices"], record["removed_slices"]), ([1, 3], [4, 5]))
+        # Originals untouched; the run and the notebook keep the record.
+        for a in (self.wga, self.dapi, self.multi):
+            a.refresh_from_db()
+            self.assertEqual(a.sha256, originals[a.pk])
+            self.assertTrue(Path(a.file.path).exists())
+        self.assertEqual(run.input_info[str(self.dapi.pk)]["removed"], [4, 5])
+        self.assertIn("<td>4–5</td><td>1–3</td>", run.entry.content)
+        self.assertEqual(run.entry.attachments.count(), 3)
+        # Viewer: origin and provenance of a trimmed file; trimmed files are not offered for marking again.
+        origin = self.client.get(reverse("analysis:tiff_info", args=[self.experiment.pk, wga_cut.pk])).json()["origin"]
+        self.assertEqual((origin["kind"], origin["source"]), ("substrate", "ctrl_C2-WGA_488.tif"))
+        page = self.client.get(self.experiment.get_absolute_url(), {"tool": "trim"})  # old link
+        self.assertEqual(page.context["tool"], "substrate")
+        self.assertContains(page, "ctrl_C2-WGA_488_z1-3.tif")
+        self.assertEqual(page.context["trimmed_count"], 1)
+        self.assertContains(page, "done 4/5")  # badge in the "Choose" picker
+        self.assertNotContains(page, 'data-open-tool="trim"')
+        self.assertContains(page, "Kept slices 1–3")
+        self.assertEqual(len(page.context["stack_files"]), 3)
+
+    def test_only_the_marked_file_when_asked(self):
+        self.client.post(self.url, {"marks": [self.mark.pk]})
+        run = AnalysisRun.objects.get(workflow="remove_substrate")
+        self.assertEqual([o.source for o in run.outputs.all()], [self.wga])
+        self.assertIsNone(run.entry)
+
+    def test_wrong_mark_saves_nothing(self):
+        self.mark.total_slices = 9  # does not match the 5-slice files
+        self.mark.save()
+        before = Attachment.objects.count()
+        self.client.post(self.url, {"marks": [self.mark.pk], "include_siblings": "on", "add_entry": "on"})
+        run = AnalysisRun.objects.get(workflow="remove_substrate")
+        self.assertEqual(run.status, "failed")
+        self.assertIn("was made on a stack of 9", run.log)
+        self.assertEqual(Attachment.objects.count(), before)
+        self.assertFalse(list(Path(self.media).rglob("*_z1-*.tif")))
+
+    def test_viewer_role_cannot_trim(self):
+        reader = User.objects.create_user("reader2", password="pw-test-123")
+        ProjectMembership.objects.create(project=self.experiment.project, user=reader, role="viewer")
+        self.client.force_login(reader)
+        self.assertEqual(self.client.post(self.url, {"marks": [self.mark.pk]}).status_code, 403)
+        self.assertFalse(AnalysisRun.objects.filter(workflow="remove_substrate").exists())
+
+    def test_state_of_one_image_follows_the_marks(self):
+        """The right-hand panel: one image, its mark (own or from the other channel), new files."""
+        state_url = lambda f: reverse("analysis:substrate_state", args=[self.experiment.pk, f.pk])
+        before = self.client.get(state_url(self.dapi)).json()
+        self.assertEqual(before["mark"]["ratio"], "4/5")  # covered by the WGA mark
+        self.assertFalse(before["mark"]["own"])
+        self.assertFalse(before["done"])
+        # Trimming from the panel answers JSON with the new state.
+        answer = self.client.post(self.url, {"marks": [self.mark.pk], "include_siblings": "on", "file": self.wga.pk},
+                                  HTTP_ACCEPT="application/json").json()
+        self.assertTrue(answer["ok"])
+        self.assertTrue(answer["state"]["done"])
+        self.assertEqual(len(answer["state"]["made"]), 3)
+        self.assertIn("?view=", answer["state"]["made"][0]["url"])
+        # Changing the mark after trimming: "to do again".
+        save = reverse("analysis:substrate_save", args=[self.experiment.pk])
+        state = self.client.post(save, {"file": self.wga.pk, "start": 3, "c": 1}).json()["state"]
+        self.assertEqual((state["done"], state["older"]), (False, True))
+        # Removing the mark keeps the trimmed files.
+        state = self.client.post(reverse("analysis:substrate_delete", args=[self.experiment.pk, self.mark.pk]),
+                                 {"file": self.wga.pk}).json()["state"]
+        self.assertIsNone(state["mark"])
+        self.assertEqual(Attachment.objects.filter(original_name__contains="_z1-3").count(), 3)
+
+    def test_upload_from_the_substrate_tool_opens_it_there(self):
+        tifffile.imwrite(Path(self.media) / "up.tif", np.zeros((3, 8, 8), "uint16"), imagej=True, metadata={"axes": "ZYX"})
+        with open(Path(self.media) / "up.tif", "rb") as handle:
+            response = self.client.post(reverse("analysis:view_upload", args=[self.experiment.pk]),
+                                        {"files": SimpleUploadedFile("up.tif", handle.read()), "category": "image", "next": "substrate"})
+        new = Attachment.objects.get(original_name="up.tif")
+        self.assertRedirects(response, f"{self.experiment.get_absolute_url()}?tool=substrate&file={new.pk}#analysis",
+                             fetch_redirect_response=False)
+        page = self.client.get(self.experiment.get_absolute_url(), {"tool": "substrate", "file": new.pk})
+        self.assertEqual(page.context["sub_first"], new)

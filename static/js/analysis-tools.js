@@ -5,6 +5,21 @@
  * or a shared link opens the same tool. Other scripts can react to
  * the "eln:tool-shown" event (the image viewer starts loading only then).
  */
+// One Z exaggeration for every side view of the Analysis tab (image viewer AND Mark substrate),
+// so the same stack always looks the same. A confocal stack is much thinner than it is wide,
+// so at true scale its side views would be a thin strip. Change it here only.
+window.ElnSideView = {
+  Z_STRETCH: 10,
+  // Depth of the stack in image pixels, exaggerated (null without pixel size / z-step).
+  depthPx(info) {
+    if (!info || !info.z_step_um || !info.pixel_size_um) return null;
+    return (info.z * info.z_step_um / info.pixel_size_um) * this.Z_STRETCH;
+  },
+  label(info) {
+    return this.depthPx(info) ? `Z ×${this.Z_STRETCH}` : "Z stretched (no z calibration)";
+  },
+};
+
 (function () {
   "use strict";
 
@@ -46,6 +61,11 @@
       const link = e.target.closest("[data-goto-tool]");
       if (link) open(link.dataset.gotoTool);
     });
+
+    // "Select all" box at the top of a table of checkboxes (step 3 table).
+    root.querySelectorAll("[data-check-all]").forEach((all) => all.addEventListener("change", () => {
+      all.closest("table").querySelectorAll("tbody input[type=checkbox]").forEach((box) => { box.checked = all.checked; });
+    }));
 
     window.ElnAnalysisTools = { open, home: showHome };
     if (root.dataset.initialTool) open(root.dataset.initialTool, true);

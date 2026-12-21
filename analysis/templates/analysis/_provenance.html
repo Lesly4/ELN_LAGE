@@ -13,7 +13,35 @@ Context: f (Attachment, with f.made_by = AnalysisRun or None), experiment.
   <div class="mt-1"><a href="{{ f.experiment.get_absolute_url }}?view={{ f.pk }}&amp;info=1#analysis">Full record in its experiment</a></div>
   {% else %}
   {% with run=f.made_by %}
-  {% if run %}
+  {% if run and run.workflow == "remove_substrate" %}
+  <div class="prov-section"><i class="bi bi-scissors me-1"></i>Made by analysis run #{{ run.pk }} ({{ run.get_workflow_display }})</div>
+  <div class="text-muted">{{ run.started_at|date:"Y-m-d H:i" }} · {{ run.started_by }}{% if run.duration_seconds is not None %} · {{ run.duration_seconds|floatformat:1 }} s{% endif %}</div>
+  {% for a, info in run.input_rows %}{% if a.pk == f.produced_by.first.source_id %}
+  <div class="prov-input">
+    <div><i class="bi bi-file-earmark-image me-1"></i>From <a href="{% url 'experiments:attachment_download' experiment.pk a.pk %}">{{ a.original_name }}</a> <span class="text-muted">{{ a.size|filesizeformat }}</span></div>
+    <div class="text-muted">
+      Substrate {{ info.removed.0 }}/{{ info.total_slices }} (marked on {{ info.marked_on }})
+      <br>Kept slices {{ info.kept.0 }}–{{ info.kept.1 }} · removed {{ info.removed.0 }}–{{ info.removed.1 }}
+      {% if info.pixel_size_um %}<br>Pixel: {{ info.pixel_size_um.0|stringformat:"r" }} µm{% if info.pixel_size_um.2 %} · z-step {{ info.pixel_size_um.2|stringformat:"r" }} µm{% endif %}{% endif %}
+      <br>SHA-256 <code title="{{ a.sha256 }}">{{ a.sha256|slice:":12" }}…</code>
+    </div>
+  </div>
+  {% endif %}{% endfor %}
+  <table class="table table-sm prov-table mb-1"><tbody>
+    <tr><th>Rule</th><td>{{ run.parameters.rule }}</td></tr>
+    <tr><th>Bit depth</th><td>{{ run.parameters.bit_depth }}</td></tr>
+    <tr><th>Calibration</th><td>{{ run.parameters.calibration }}</td></tr>
+    {% if run.notes %}<tr><th>Notes</th><td>{{ run.notes }}</td></tr>{% endif %}
+    <tr><th>Software</th><td>{% for k, v in run.software.items %}{{ k }} {{ v }}{% if not forloop.last %}, {% endif %}{% endfor %}</td></tr>
+  </tbody></table>
+  {% if run.siblings %}
+  <div class="prov-section">Other files from this run</div>
+  <div class="run-outputs">
+    {% for o in run.siblings %}<button type="button" class="run-output" data-view-file="{{ o.file_id }}" title="Show in the viewer"><i class="bi bi-eye"></i> {{ o.file.original_name }}</button>{% endfor %}
+  </div>
+  {% endif %}
+  {% if run.entry and not run.entry.is_deleted %}<div class="mt-1"><a href="#entry-{{ run.entry.pk }}" onclick="bootstrap.Tab.getOrCreateInstance(document.querySelector('[data-bs-target=&quot;#notebook&quot;]')).show()"><i class="bi bi-journal-text me-1"></i>Notebook entry</a></div>{% endif %}
+  {% elif run %}
   <div class="prov-section"><i class="bi bi-gear me-1"></i>Made by conversion #{{ run.pk }} ({{ run.get_workflow_display }})</div>
   <div class="text-muted">{{ run.started_at|date:"Y-m-d H:i" }} · {{ run.started_by }}{% if run.duration_seconds is not None %} · {{ run.duration_seconds|floatformat:1 }} s{% endif %}</div>
   {% for a, info in run.input_rows %}
@@ -23,7 +51,7 @@ Context: f (Attachment, with f.made_by = AnalysisRun or None), experiment.
       {% for k, v in info.sizes.items %}{{ k }}={{ v }}{% if not forloop.last %} · {% endif %}{% endfor %}
       {% if info.dtype %} · {{ info.dtype }}{% if info.bits_significant %} ({{ info.bits_significant }}-bit){% endif %}{% endif %}
       {% if info.channels %}<br>Channels: {{ info.channels|join:", " }}{% endif %}
-      {% if info.pixel_size_um %}<br>Pixel: {{ info.pixel_size_um.0|floatformat:4 }} µm{% if info.pixel_size_um.2 %} · z-step {{ info.pixel_size_um.2|floatformat:3 }} µm{% endif %}{% endif %}
+      {% if info.pixel_size_um %}<br>Pixel: {{ info.pixel_size_um.0|stringformat:"r" }} µm{% if info.pixel_size_um.2 %} · z-step {{ info.pixel_size_um.2|stringformat:"r" }} µm{% endif %}{% endif %}
       {% if info.objective %}<br>{{ info.objective }}{% if info.numerical_aperture %} · NA {{ info.numerical_aperture }}{% endif %}{% endif %}
       <br>SHA-256 <code title="{{ a.sha256 }}">{{ a.sha256|slice:":12" }}…</code>
     </div>
