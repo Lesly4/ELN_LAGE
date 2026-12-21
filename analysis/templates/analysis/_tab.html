@@ -166,11 +166,11 @@ viewer_files (each with .made_by run or None), other_images [(experiment, files)
             </div>
           </section>
           <section class="tv-pane tv-pane-yz" data-pane="yz">
-            <header class="tv-pane-head"><span class="tv-pane-dot"></span>Side view · YZ<span class="tv-pane-info">x = <b class="tv-x-label"></b> · <span class="tv-zscale"></span></span><button type="button" class="tv-max-btn" title="Enlarge this view (or double-click it)"><i class="bi bi-arrows-angle-expand"></i></button></header>
+            <header class="tv-pane-head"><span class="tv-pane-dot"></span>Side view · YZ<span class="tv-pane-info" title="Where the cut is: pixel column from the left edge (0 = left), and the same distance in µm">x = <b class="tv-x-label"></b> · <span class="tv-zscale"></span></span><button type="button" class="tv-max-btn" title="Enlarge this view (or double-click it)"><i class="bi bi-arrows-angle-expand"></i></button></header>
             <div class="tv-pane-body"><div class="tv-side tv-side-yz"><img alt="Side view YZ" draggable="false"><div class="tv-side-z"></div><div class="tv-side-cut"></div></div></div>
           </section>
           <section class="tv-pane tv-pane-xz" data-pane="xz">
-            <header class="tv-pane-head"><span class="tv-pane-dot"></span>Side view · XZ<span class="tv-pane-info">y = <b class="tv-y-label"></b> · <span class="tv-zscale"></span></span><button type="button" class="tv-max-btn" title="Enlarge this view (or double-click it)"><i class="bi bi-arrows-angle-expand"></i></button></header>
+            <header class="tv-pane-head"><span class="tv-pane-dot"></span>Side view · XZ<span class="tv-pane-info" title="Where the cut is: pixel row from the top edge (0 = top), and the same distance in µm">y = <b class="tv-y-label"></b> · <span class="tv-zscale"></span></span><button type="button" class="tv-max-btn" title="Enlarge this view (or double-click it)"><i class="bi bi-arrows-angle-expand"></i></button></header>
             <div class="tv-pane-body"><div class="tv-side tv-side-xz"><img alt="Side view XZ" draggable="false"><div class="tv-side-z"></div><div class="tv-side-cut"></div></div></div>
           </section>
           <section class="tv-pane tv-pane-legend" data-pane="legend">
@@ -321,12 +321,12 @@ viewer_files (each with .made_by run or None), other_images [(experiment, files)
             <footer class="sub-pane-foot"><span><i class="sub-key" style="--k:#f0b429"></i>line → YZ view · <i class="sub-key" style="--k:#e8603c"></i>line → XZ view</span><span>X <i class="sub-key" style="--k:#ff5d5d"></i> Y <i class="sub-key" style="--k:#46d369"></i> Z <i class="sub-key" style="--k:#5b8cff"></i></span></footer>
           </section>
           <section class="sub-pane sub-pane-yz" data-pane="yz">
-            <header class="sub-pane-head"><span class="sub-pane-dot"></span>Side view · YZ<span class="sub-pane-info">cut at x = <b class="sub-x-label"></b></span></header>
+            <header class="sub-pane-head"><span class="sub-pane-dot"></span>Side view · YZ<span class="sub-pane-info" title="Pixel column from the left edge (0 = left), and the same distance in µm">cut at x = <b class="sub-x-label"></b></span></header>
             <div class="sub-pane-body"><div class="sub-canvas sub-yz"><img class="sub-yz-img" alt="Side view YZ" draggable="false"><div class="sub-zline"></div><div class="sub-removed" hidden></div></div></div>
             <footer class="sub-pane-foot"><span>slice 1</span><span>glass →</span></footer>
           </section>
           <section class="sub-pane sub-pane-xz" data-pane="xz">
-            <header class="sub-pane-head"><span class="sub-pane-dot"></span>Side view · XZ<span class="sub-pane-info">cut at y = <b class="sub-y-label"></b></span></header>
+            <header class="sub-pane-head"><span class="sub-pane-dot"></span>Side view · XZ<span class="sub-pane-info" title="Pixel row from the top edge (0 = top), and the same distance in µm">cut at y = <b class="sub-y-label"></b></span></header>
             <div class="sub-pane-body"><div class="sub-canvas sub-xz"><img class="sub-xz-img" alt="Side view XZ" draggable="false"><div class="sub-zline"></div><div class="sub-removed" hidden></div></div></div>
             <footer class="sub-pane-foot"><span>slice 1 at the top · glass at the bottom</span></footer>
           </section>

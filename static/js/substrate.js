@@ -68,7 +68,9 @@
       const z = +zRange.value;
       $(".sub-z-value").textContent = `${z + 1}/${info.z}`;
       $(".sub-z-label").textContent = `${z + 1}/${info.z}`;
-      $(".sub-x-label").textContent = x; $(".sub-y-label").textContent = y;
+      // Cut position: pixel index (0 = left / top edge) and the same distance in µm from that edge.
+      const um = (k) => (info.pixel_size_um ? ` px · ${String(Number((k * info.pixel_size_um).toPrecision(15)))} µm` : " px");
+      $(".sub-x-label").textContent = x + um(x); $(".sub-y-label").textContent = y + um(y);
       const markZ = $(".sub-mark-z");
       if (markZ) markZ.textContent = `${z + 1}/${info.z}`;
       clearTimeout(timer);

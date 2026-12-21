@@ -705,3 +705,14 @@ button.tool-card:hover, button.tool-card:focus-visible { box-shadow: 0 6px 18px 
 .tv-views.ortho .tv-legend { font-size: .74rem; line-height: 1.45; padding: .7rem .8rem; }
 .tiff-viewer:fullscreen .tv-body { flex: 1; min-height: 0; }
 .tiff-viewer:fullscreen .tv-views:not(.ortho) .tv-stage { height: 100%; }
+/* axis arrows and rulers drawn on the viewer images */
+.tv-ov { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; z-index: 3; }
+.tv-ov-bg { fill: rgba(0, 0, 0, .5); }
+.tv-ov-arrow { stroke-width: 2; }
+.tv-ov-tick { stroke-width: 1.5; }
+.tv-ov-label, .tv-ov-axis { font-size: 10px; font-family: system-ui, sans-serif; paint-order: stroke; stroke: rgba(0, 0, 0, .85); stroke-width: 3px; stroke-linejoin: round; }
+.tv-ov-axis { font-size: 11px; font-weight: 700; }
+/* cut position in px and µm: may wrap in narrow title bars instead of overflowing */
+.tv-pane-info, .sub-pane-info { white-space: normal; text-align: right; }
+.tv-pane-head, .sub-pane-head { white-space: nowrap; }
+.tv-pane-info, .sub-pane-info { min-width: 0; }

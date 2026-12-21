@@ -1577,3 +1577,33 @@ from what you see in the side views, as in NIS-Elements.
 **Try it yourself.** Open a converted multipage TIFF, choose *Orthogonal views*, click a nucleus in XY, then double-click the XZ frame. Press Esc to come back.
 
 **Limits.** "Under the cursor" works on the top view only. The values are raw file values, while the picture is an 8-bit rendering. Side views are rebuilt by the server each time a cut moves (fast for uncompressed TIFFs, slower for compressed ones).
+
+## Step 46. Axis labels on every view of the image viewer
+
+**Goal.** Say directly on each image which direction is X, Y or Z, as in the Mark substrate tool (Step 44).
+
+**What changed** (only `static/js/tiff-viewer.js` and `static/css/eln.css`):
+
+- `drawAxes()` runs at the end of `updateLines()`, so the labels follow every redraw, resize, pan or zoom.
+- **Top view (XY):** a small arrow pair in the top-left corner (X → red, Y ↓ green). There are no rulers here because the image zooms and pans, so the scale bar gives the distances.
+- **Side view YZ:** Z → (blue) and Y ↓ arrows, Y in µm on the left edge, slice numbers (slice 1, middle, last) on the bottom edge.
+- **Side view XZ:** X → and Z ↓ arrows, X in µm on the top edge, slice numbers on the left edge.
+- The overlay is an SVG (`svg.tv-ov`) laid on top of the image with `pointer-events: none`, so clicks still reach the image. It is display only: nothing is burned into figures.
+
+## Step 47. Exact pixel size and z-step from the original .nd2
+
+**Goal.** Lesly's rule: the Image details show the calibration values exactly as they are in the original .nd2, with no rounding, also after conversion to TIFF.
+
+**The problem.** A TIFF stores the pixel size as a *fraction* in its resolution tag (pixels per µm, e.g. 2097152/217263). Reading it back can differ from the original float in the last digits, and the panel also rounded the value for display.
+
+**What changed**
+
+- `analysis/converters.py`: the converter writes the exact `[x, y, z]` voxel size of the .nd2 (full float precision) into the ImageJ "Info" text of every TIFF it makes.
+- `analysis/tiffview.py`: `describe()` uses those values when they exist (`pixel_size_source = "nd2"`), otherwise the resolution tag and `spacing` (`"tiff"`).
+- `analysis/views.py` (`_use_nd2_pixel_size`): files converted **before** this change get the exact values from the conversion run's record of the .nd2 (`AnalysisRun.input_info`).
+- `static/js/tiff-viewer.js`: stored values (pixel size, z-step, voxel) are shown as stored, with every digit. Computed values (field of view, stack depth, positions in µm) keep 15 significant digits, which removes only floating-point noise such as 0.30000000000000004. A "Values from" row says whether they come from the original .nd2 or from the TIFF tag.
+- The provenance panel (i) also shows the full values. 3 new tests, 170 in total.
+
+## Step 48. Cut position in pixels and micrometres
+
+In the side views of the image viewer and of Mark substrate, the title bar now says, for example, "x = 1024 px · 106.08544921875 µm". The pixel number counts from the left edge (x) or the top edge (y), starting at 0. The µm value is the same distance: pixel number × pixel size from the original .nd2, with 15 significant digits (no rounding, see Step 47). Hover over the text for a short explanation. Changed: `static/js/tiff-viewer.js` (`updateLines`), `static/js/substrate.js` (`draw`), the two title bars in `_tab.html`, and CSS so that long values wrap instead of overflowing.

@@ -266,7 +266,9 @@
         v.style.left = `${view.x + (cut.x + 0.5) * view.scale}px`;
         h.style.top = `${view.y + (cut.y + 0.5) * view.scale}px`;
       }
-      $(".tv-x-label").textContent = cut.x; $(".tv-y-label").textContent = cut.y;
+      // Cut position: pixel index (0 = left / top edge) and the same distance in µm from that edge.
+      const um = (k) => (info.pixel_size_um ? ` px · ${String(Number((k * info.pixel_size_um).toPrecision(15)))} µm` : " px");
+      $(".tv-x-label").textContent = cut.x + um(cut.x); $(".tv-y-label").textContent = cut.y + um(cut.y);
       const zf = (+z.value + 0.5) / info.z;
       root.querySelectorAll(".tv-side-z").forEach((el) => { el.hidden = mip.checked; });
       $(".tv-side-xz .tv-side-z").style.top = `calc(${zf * 100}% - 1px)`;
@@ -274,6 +276,80 @@
       $(".tv-side-xz .tv-side-cut").style.left = `${((cut.x + 0.5) / info.width) * 100}%`;
       $(".tv-side-yz .tv-side-cut").style.top = `${((cut.y + 0.5) / info.height) * 100}%`;
       zScaleLabels();
+      drawAxes();
+    }
+
+    // ---------- axis labels drawn on each view (X red, Y green, Z blue, as in Mark substrate) ----------
+    const SVG = "http://www.w3.org/2000/svg";
+    const AXIS = { X: "#ff5d5d", Y: "#46d369", Z: "#5b8cff" };
+    function overlay(host) {
+      let o = host.querySelector(":scope > svg.tv-ov");
+      if (!o) { o = document.createElementNS(SVG, "svg"); o.setAttribute("class", "tv-ov"); host.appendChild(o); }
+      const w = host.clientWidth, h = host.clientHeight;
+      o.setAttribute("viewBox", `0 0 ${w} ${h}`); o.replaceChildren();
+      const add = (tag, attrs, text) => {
+        const el = document.createElementNS(SVG, tag);
+        Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v));
+        if (text !== undefined) el.textContent = text;
+        o.appendChild(el); return el;
+      };
+      return { add, w, h };
+    }
+    // Arrow pair in a corner: first axis points right, second points down (image origin = top-left).
+    function arrows(g, right, down, corner) {
+      const L = 24, box = L + 26;
+      const bx = corner.includes("l") ? 6 : g.w - box - 6, by = corner.includes("t") ? 6 : g.h - box - 6;
+      const x0 = bx + 7, y0 = by + 9;
+      g.add("rect", { x: bx, y: by, width: box, height: box, rx: 4, class: "tv-ov-bg" });
+      g.add("line", { x1: x0, y1: y0, x2: x0 + L, y2: y0, stroke: AXIS[right], class: "tv-ov-arrow" });
+      g.add("polygon", { points: `${x0 + L + 5},${y0} ${x0 + L - 1},${y0 - 3.5} ${x0 + L - 1},${y0 + 3.5}`, fill: AXIS[right] });
+      g.add("text", { x: x0 + L + 2, y: y0 + 15, "text-anchor": "middle", fill: AXIS[right], class: "tv-ov-axis" }, right);
+      g.add("line", { x1: x0, y1: y0, x2: x0, y2: y0 + L, stroke: AXIS[down], class: "tv-ov-arrow" });
+      g.add("polygon", { points: `${x0},${y0 + L + 5} ${x0 - 3.5},${y0 + L - 1} ${x0 + 3.5},${y0 + L - 1}`, fill: AXIS[down] });
+      g.add("text", { x: x0 + 9, y: y0 + L + 5, fill: AXIS[down], class: "tv-ov-axis" }, down);
+    }
+    // Ticks along one inner edge: "top" | "bottom" (horizontal) or "left" (vertical). ticks: [{at: 0..1, label}]
+    function ruler(g, edge, ticks, color) {
+      ticks.forEach(({ at, label }) => {
+        if (edge !== "left") {
+          const x = Math.min(Math.max(at * g.w, 1), g.w - 1), top = edge === "top", y = top ? 0 : g.h;
+          g.add("line", { x1: x, y1: y, x2: x, y2: y + (top ? 7 : -7), stroke: color, class: "tv-ov-tick" });
+          g.add("text", { x, y: top ? 18 : g.h - 10, "text-anchor": at < 0.05 ? "start" : at > 0.95 ? "end" : "middle", fill: color, class: "tv-ov-label" }, label);
+        } else {
+          const y = Math.min(Math.max(at * g.h, 1), g.h - 1);
+          g.add("line", { x1: 0, y1: y, x2: 7, y2: y, stroke: color, class: "tv-ov-tick" });
+          g.add("text", { x: 10, y: y + (at < 0.05 ? 9 : at > 0.95 ? -2 : 4), fill: color, class: "tv-ov-label" }, label);
+        }
+      });
+    }
+    function umTicks(pixels) {  // along X or Y, in µm (pixels when the size is unknown)
+      const per = info.pixel_size_um || 1, unit = info.pixel_size_um ? "µm" : "px", span = pixels * per;
+      const raw = span / 3, p10 = 10 ** Math.floor(Math.log10(raw));
+      const step = [1, 2, 5, 10].map((m) => m * p10).find((m) => m >= raw) || raw;
+      const out = [];
+      for (let v = 0; v <= span + 1e-9; v += step) out.push({ at: v / span, label: String(+v.toFixed(2)) });
+      out[out.length - 1].label += ` ${unit}`;
+      return out;
+    }
+    function sliceTicks() {  // slice numbers along Z: first, middle, last
+      const n = info.z, at = (k) => (k - 0.5) / n, list = [{ at: at(1), label: "slice 1" }];
+      if (n > 4) list.push({ at: at(Math.ceil(n / 2)), label: String(Math.ceil(n / 2)) });
+      list.push({ at: at(n), label: String(n) });
+      return list;
+    }
+    function drawAxes() {
+      if (!info) return;
+      if (stage.clientWidth) arrows(overlay(stage), "X", "Y", "tl");  // top view: arrows only (it zooms and pans; see the scale bar)
+      if (mode !== "ortho") return;
+      const yz = $(".tv-side-yz"), xz = $(".tv-side-xz");
+      if (yz.clientWidth) {
+        const g = overlay(yz);
+        ruler(g, "bottom", sliceTicks(), AXIS.Z); ruler(g, "left", umTicks(info.height), AXIS.Y); arrows(g, "Z", "Y", "tr");
+      }
+      if (xz.clientWidth) {
+        const g = overlay(xz);
+        ruler(g, "top", umTicks(info.width).slice(1), AXIS.X); ruler(g, "left", sliceTicks(), AXIS.Z); arrows(g, "X", "Z", "br");
+      }
     }
 
     // How much the side views are stretched in Z compared with the real proportions.
@@ -362,6 +438,9 @@
       }
       return /^float(\d+)$/.test(dtype) ? `${dtype.slice(5)}-bit decimal` : esc(dtype);
     }
+    // Metadata is shown exactly as stored (no rounding). Values computed from it (field of view,
+    // depth, positions in µm) keep 15 significant digits, which only removes float noise (0.1+0.2).
+    const exact = (v) => String(Number((+v).toPrecision(15)));
     const row = (label, value) => `<div class="tv-detail-row"><span>${label}</span><span>${value}</span></div>`;
     const group = (title, rows) => `<div class="tv-detail-group"><h4>${title}</h4>${rows}</div>`;
     function renderDetails() {
@@ -369,7 +448,9 @@
       const px = info.pixel_size_um;
       let html = group("Image",
         row("Size", `${info.width} × ${info.height} px`)
-        + (px ? row("Pixel size", `${num(px, 4)} µm`) + row("Field of view", `${num(info.width * px, 1)} × ${num(info.height * px, 1)} µm`)
+        + (px ? row("Pixel size", `${String(px)} µm`)
+                + row("Field of view", `${exact(info.width * px)} × ${exact(info.height * px)} µm`)
+                + row("Values from", info.pixel_size_source === "nd2" ? "original .nd2" : "TIFF tag")
               : row("Pixel size", "<small>not stored in the file</small>"))
         + row("Bit depth", bitDepth(info.dtype))
         + (info.rgb ? row("Colour", "RGB") : ""));
@@ -377,9 +458,9 @@
         const step = info.z_step_um ? +info.z_step_um : null;
         html += group("Z-stack",
           row("Slices", info.z)
-          + row("Z-step", step ? `${num(step, 3)} µm` : "<small>unknown</small>")
-          + (step ? row("Stack depth", `${num((info.z - 1) * step, 2)} µm`) : "")
-          + (step && px ? row("Voxel", `${num(px, 3)} × ${num(px, 3)} × ${num(step, 3)} µm`) : ""));
+          + row("Z-step", step ? `${String(step)} µm` : "<small>unknown</small>")
+          + (step ? row("Stack depth", `${exact((info.z - 1) * step)} µm`) : "")
+          + (step && px ? row("Voxel", `${String(px)} × ${String(px)} × ${String(step)} µm`) : ""));
       }
       if (info.t > 1) html += group("Time", row("Time points", info.t));
       if (!info.rgb) {
@@ -414,8 +495,8 @@
       const zLabel = info.z > 1 ? (mip.checked ? " · max proj." : ` · z ${zi + 1}`) : "";
       let html = row("Position", `x ${p.x} · y ${p.y}${zLabel}`);
       if (px) {
-        const zum = info.z > 1 && info.z_step_um && !mip.checked ? ` · ${num(zi * info.z_step_um, 2)}` : "";
-        html += row("In µm", `${num(p.x * px, 1)} · ${num(p.y * px, 1)}${zum}`);
+        const zum = info.z > 1 && info.z_step_um && !mip.checked ? ` · ${exact(zi * info.z_step_um)}` : "";
+        html += row("In µm", `${exact(p.x * px)} · ${exact(p.y * px)}${zum}`);
       }
       box.innerHTML = html + '<div class="tv-cursor-values"></div>';
       valueTimer = setTimeout(async () => {
@@ -428,7 +509,7 @@
           const target = box.querySelector(".tv-cursor-values");
           if (!target) return;
           const names = info.rgb ? ["R", "G", "B"] : info.channels;
-          target.innerHTML = data.values.map((v, i) => row(`Value${names.length > 1 || info.c > 1 ? ` (${esc(names[i] || `C${i + 1}`)})` : ""}`, num(v, 4))).join("");
+          target.innerHTML = data.values.map((v, i) => row(`Value${names.length > 1 || info.c > 1 ? ` (${esc(names[i] || `C${i + 1}`)})` : ""}`, Number.isInteger(v) ? num(v, 0) : String(v))).join("");
         } catch (err) { /* network hiccup: keep the position only */ }
       }, 150);
     }
