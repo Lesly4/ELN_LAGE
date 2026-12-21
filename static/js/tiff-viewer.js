@@ -267,7 +267,8 @@
         h.style.top = `${view.y + (cut.y + 0.5) * view.scale}px`;
       }
       // Cut position: pixel index (0 = left / top edge) and the same distance in µm from that edge.
-      const um = (k) => (info.pixel_size_um ? ` px · ${String(Number((k * info.pixel_size_um).toPrecision(15)))} µm` : " px");
+      // Rounded to 0.01 µm here to save space (about a tenth of a pixel); the exact value is kept in the data.
+      const um = (k) => (info.pixel_size_um ? ` px (${(k * info.pixel_size_um).toFixed(2)} µm)` : " px");
       $(".tv-x-label").textContent = cut.x + um(cut.x); $(".tv-y-label").textContent = cut.y + um(cut.y);
       const zf = (+z.value + 0.5) / info.z;
       root.querySelectorAll(".tv-side-z").forEach((el) => { el.hidden = mip.checked; });
@@ -275,8 +276,25 @@
       $(".tv-side-yz .tv-side-z").style.left = `calc(${zf * 100}% - 1px)`;
       $(".tv-side-xz .tv-side-cut").style.left = `${((cut.x + 0.5) / info.width) * 100}%`;
       $(".tv-side-yz .tv-side-cut").style.top = `${((cut.y + 0.5) / info.height) * 100}%`;
+      layoutSides();
       zScaleLabels();
       drawAxes();
+    }
+
+    // Side views: same Z exaggeration everywhere (window.ElnSideView.Z_STRETCH), centred in the
+    // frame. Without pixel size or z-step the view simply fills its frame.
+    function layoutSides() {
+      const depth = window.ElnSideView.depthPx(info);
+      ["xz", "yz"].forEach((axis) => {
+        const box = $(`.tv-side-${axis}`), body = box.parentElement;
+        const W = body.clientWidth - 12, H = body.clientHeight - 12;
+        if (!depth || W <= 0 || H <= 0) { box.style.cssText = ""; return; }
+        // XZ: X across, Z down. YZ: Z across, Y down. One scale for both directions.
+        const [across, down] = axis === "xz" ? [info.width, depth] : [depth, info.height];
+        const k = Math.min(W / across, H / down);
+        const w = Math.max(across * k, 1), h = Math.max(down * k, 1);
+        box.style.cssText = `inset:auto; width:${w}px; height:${h}px; left:${6 + (W - w) / 2}px; top:${6 + (H - h) / 2}px;`;
+      });
     }
 
     // ---------- axis labels drawn on each view (X red, Y green, Z blue, as in Mark substrate) ----------
@@ -344,25 +362,22 @@
       const yz = $(".tv-side-yz"), xz = $(".tv-side-xz");
       if (yz.clientWidth) {
         const g = overlay(yz);
-        ruler(g, "bottom", sliceTicks(), AXIS.Z); ruler(g, "left", umTicks(info.height), AXIS.Y); arrows(g, "Z", "Y", "tr");
+        if (g.w >= 60) ruler(g, "bottom", sliceTicks(), AXIS.Z);  // too thin at true scale: no slice labels
+        ruler(g, "left", umTicks(info.height), AXIS.Y); arrows(g, "Z", "Y", "tr");
       }
       if (xz.clientWidth) {
         const g = overlay(xz);
-        ruler(g, "top", umTicks(info.width).slice(1), AXIS.X); ruler(g, "left", sliceTicks(), AXIS.Z); arrows(g, "X", "Z", "br");
+        ruler(g, "top", umTicks(info.width).slice(1), AXIS.X);
+        if (g.h >= 60) ruler(g, "left", sliceTicks(), AXIS.Z);
+        arrows(g, "X", "Z", "br");
       }
     }
 
     // How much the side views are stretched in Z compared with the real proportions.
     function zScaleLabels() {
-      const box = $(".tv-side-xz");
-      let text = "Z stretched";
-      if (info.z_step_um && info.pixel_size_um && box.clientWidth) {
-        const realPerSlice = (box.clientWidth / info.width) * (info.z_step_um / info.pixel_size_um);
-        const k = (box.clientHeight / info.z) / realPerSlice;
-        text = `Z ×${k >= 10 ? Math.round(k) : k.toFixed(1)}`;
-      }
+      const text = window.ElnSideView.label(info);
       root.querySelectorAll(".tv-zscale").forEach((el) => { el.textContent = text; });
-      $(".tv-zscale-word").textContent = text.startsWith("Z ×") ? text : "Z stretched";
+      $(".tv-zscale-word").textContent = text;
     }
 
     function loadSides() {
@@ -495,8 +510,8 @@
       const zLabel = info.z > 1 ? (mip.checked ? " · max proj." : ` · z ${zi + 1}`) : "";
       let html = row("Position", `x ${p.x} · y ${p.y}${zLabel}`);
       if (px) {
-        const zum = info.z > 1 && info.z_step_um && !mip.checked ? ` · ${exact(zi * info.z_step_um)}` : "";
-        html += row("In µm", `${exact(p.x * px)} · ${exact(p.y * px)}${zum}`);
+        const zum = info.z > 1 && info.z_step_um && !mip.checked ? ` · ${(zi * info.z_step_um).toFixed(2)}` : "";
+        html += row("In µm", `${(p.x * px).toFixed(2)} · ${(p.y * px).toFixed(2)}${zum}`);
       }
       box.innerHTML = html + '<div class="tv-cursor-values"></div>';
       valueTimer = setTimeout(async () => {

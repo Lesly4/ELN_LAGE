@@ -1606,4 +1606,24 @@ from what you see in the side views, as in NIS-Elements.
 
 ## Step 48. Cut position in pixels and micrometres
 
-In the side views of the image viewer and of Mark substrate, the title bar now says, for example, "x = 1024 px · 106.08544921875 µm". The pixel number counts from the left edge (x) or the top edge (y), starting at 0. The µm value is the same distance: pixel number × pixel size from the original .nd2, with 15 significant digits (no rounding, see Step 47). Hover over the text for a short explanation. Changed: `static/js/tiff-viewer.js` (`updateLines`), `static/js/substrate.js` (`draw`), the two title bars in `_tab.html`, and CSS so that long values wrap instead of overflowing.
+In the side views of the image viewer and of Mark substrate, the title bar now says, for example, "x = 1024 px (106.09 µm)". The pixel number counts from the left edge (x) or the top edge (y), starting at 0. The µm value is the same distance: pixel number × pixel size from the original .nd2, with 15 significant digits (no rounding, see Step 47). Hover over the text for a short explanation. Changed: `static/js/tiff-viewer.js` (`updateLines`), `static/js/substrate.js` (`draw`), the two title bars in `_tab.html`, and CSS so that long values wrap instead of overflowing.
+
+**Update (Lesly, 2026-12-21).** The long µm values took too much space in the title bars, so positions (cut position in the title bars, "In µm" under the cursor) are now rounded to 0.01 µm, about a tenth of a pixel. The calibration values in Image details (pixel size, z-step, voxel) stay exact, as in Step 47.
+
+## Step 49. "True Z scale" switch for the side views
+
+Lesly wanted to test whether stretching Z (Step 45) is needed. Below the Z slider there is now a **True Z scale** switch (only in Orthogonal views). It is remembered in the browser (`localStorage` key `eln.viewer.ztrue`) and is on by default.
+
+- **On:** `layoutSides()` sizes each side view with one scale for both directions: the stack depth in pixels is slices × z-step ÷ pixel size. The view is centred in its frame, and the title shows "Z ×1 (true scale)". For a typical confocal stack the side views become a thin strip, a few pixels high.
+- **Off:** the side views fill the frame as before, and the title shows the stretch factor (Z ×n).
+- The slice-number rulers are hidden when the strip is thinner than 60 px, because the labels would overlap.
+- "True" refers to the voxel size stored in the file. Refraction in the sample can still make the real depth differ from slices × z-step.
+
+## Step 50. One Z exaggeration for the whole Analysis tab
+
+After trying the true scale (Step 49), Lesly found the side views unreadable and asked to go back to stretched views, but with **one** factor for every tool. Before, the factor depended on the frame size (×15 in one place, ×21 in another), which is inconsistent.
+
+- `static/js/analysis-tools.js` defines `window.ElnSideView`: `Z_STRETCH = 10`, `depthPx(info)` (stack depth in image pixels × 10) and `label(info)` ("Z ×10"). Change the factor there only.
+- Image viewer (`layoutSides()` in `tiff-viewer.js`) and Mark substrate (`layout()` in `substrate.js`) both draw side views with this factor, using one scale for both directions. When a view does not fit its frame, it gets smaller as a whole: the Z factor never changes.
+- Files without pixel size or z-step cannot be scaled. Their side views fill the frame and say "Z stretched (no z calibration)".
+- The "True Z scale" switch of Step 49 was removed.
