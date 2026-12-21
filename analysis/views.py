@@ -26,11 +26,13 @@ from projects.permissions import ExperimentAccessMixin, Role, has_role, visible
 
 from . import tiffview
 from .forms import Nd2ToTiffForm, ViewerUploadForm
-from .models import AnalysisOutput, AnalysisRun, SubstrateMark
+from . import nuclei
+from .models import AnalysisOutput, AnalysisRun, NucleiCount, SubstrateMark
 from .services import (FIXED_LABELS, FIXED_SETTINGS, exact_calibration, image_files, near_substrate_plan,
-                       run_nd2_to_tiff, run_remove_near_substrate, run_remove_substrate, substrate_siblings)
+                       nuclei_channel, nuclei_partner, run_count_nuclei, run_nd2_to_tiff, run_remove_near_substrate,
+                       run_remove_substrate, substrate_siblings)
 
-TOOLS = ("convert", "viewer", "substrate", "trim")  # "trim" = old link, opens "substrate"  # the cards of the Analysis tab
+TOOLS = ("convert", "viewer", "substrate", "trim", "count")  # "trim" = old link, opens "substrate"  # the cards of the Analysis tab
 
 
 OTHER_IMAGES_MAX = 500  # images listed from the user's other experiments (newest first)
@@ -100,8 +102,11 @@ def tab_context(request, experiment):
     order = {"marked": 0, None: 1, "covered": 2, "done": 3}  # open first what still needs work
     first = next((f for f in stack_files if str(f.pk) == asked), None) or (
         min(stack_files, key=lambda f: order[(f.sub_status or (None,))[0]]) if stack_files else None)
+    count_files, count_first = count_choices(experiment, files, request.GET.get("file", ""))
     return {
         "tool": tool,
+        "count_files": count_files,
+        "count_first": count_first,
         "sub_first": first,
         "trimmed_count": sum(1 for f in stack_files if f.sub_status and f.sub_status[0] == "done"
                              and f.pk in marked_ids),
@@ -116,6 +121,84 @@ def tab_context(request, experiment):
                                 .filter(file__is_deleted=False)),
         "view_file": view_file if view_file.isdigit() else "",
         "show_info": request.GET.get("info") == "1",
+    }
+
+
+def count_choices(experiment, files, asked=""):
+    """TIFF stacks for the "Count nuclei" tool, and the one to open first.
+
+    First choice: the newest nuclei (Hoechst/DAPI) file of the last step done (step 4, then
+    step 3, then the conversion), so the tool opens on the file the protocol asks for.
+    """
+    counts = {c.file_id: c for c in experiment.nuclei_counts.all()}
+    tiffs = [f for f in files if f.is_tiff and not (f.made_by and f.made_by.workflow == AnalysisRun.Workflow.COUNT_NUCLEI)]
+    kind_of = dict(AnalysisOutput.objects.filter(file__in=tiffs).values_list("file_id", "kind"))
+    rank = {AnalysisOutput.Kind.ABOVE: 0, AnalysisOutput.Kind.SUBSTACK: 1, AnalysisOutput.Kind.CHANNEL: 2}
+    for f in tiffs:
+        f.count = counts.get(f.pk)
+        f.is_nuclei = any(w in f.original_name.lower() for w in nuclei.NUCLEI_WORDS)
+    first = next((f for f in tiffs if str(f.pk) == asked), None)
+    if not first and tiffs:
+        first = min(tiffs, key=lambda f: (f.count is not None, not f.is_nuclei, rank.get(kind_of.get(f.pk), 3)))
+    return tiffs, first
+
+
+def suggested_slices(z):
+    """One slice near the start, one in the middle, one near the end (protocol step 5)."""
+    if z <= 3:
+        return list(range(1, z + 1))
+    return sorted({max(1, round(z * 0.25)), max(1, round(z * 0.5)), min(z, round(z * 0.85))})
+
+
+def count_files_json(experiment, run):
+    if not run:
+        return []
+    return [{"name": o.file.original_name, "kind": o.kind,
+             "download": reverse("experiments:attachment_download", args=[experiment.pk, o.file.pk]),
+             "view": tab_url(experiment, tool="viewer", view=o.file.pk) if o.file.is_viewable_image else ""}
+            for o in run.outputs.select_related("file").filter(file__is_deleted=False)]
+
+
+def membrane_name(membrane, channel, info, attachment):
+    """Name of the membrane channel shown in the pane title (e.g. "WGA 488")."""
+    try:
+        names = info["channels"] if membrane == attachment else tiffview.describe(membrane.file.path)["channels"]
+        return names[channel]
+    except (tiffview.ViewError, IndexError, TypeError):
+        return "membrane"
+
+
+def count_state(experiment, attachment):
+    """Everything the "Count nuclei" tool needs for one image (JSON)."""
+    info = tiffview.describe(attachment.file.path)
+    exact_calibration(info, attachment)
+    saved = NucleiCount.objects.filter(file=attachment).select_related("counted_by", "membrane", "run").first()
+    channel = saved.channel if saved else nuclei_channel(info)
+    membrane, membrane_c = nuclei_partner(attachment, info)
+    if saved and saved.membrane_id:
+        membrane, membrane_c = saved.membrane, saved.membrane_channel or 0
+    if membrane == attachment and membrane_c == channel:
+        membrane = None
+    projection = lambda f: reverse("analysis:count_projection", args=[experiment.pk, f.pk])
+    return {
+        "file": attachment.pk, "name": attachment.original_name,
+        "width": info["width"], "height": info["height"], "z": info["z"], "c": info["c"], "rgb": info["rgb"],
+        "channels": info["channels"], "channel": channel, "dtype": info["dtype"],
+        "pixel_size_um": info.get("pixel_size_um"), "z_step_um": info.get("z_step_um"),
+        "projection": projection(attachment),
+        "plane": reverse("analysis:tiff_plane", args=[experiment.pk, attachment.pk]),
+        "membrane": None if not membrane else {
+            "file": membrane.pk, "name": membrane.original_name, "channel": membrane_c, "projection": projection(membrane),
+            "same_file": membrane == attachment,
+            "channel_name": membrane_name(membrane, membrane_c, info, attachment),
+        },
+        "suggested": suggested_slices(info["z"]),
+        "saved": None if not saved else {
+            "slices": saved.slices, "projection": saved.projection, "points": saved.points, "display": saved.display,
+            "counted": saved.counted, "excluded": saved.excluded, "by": str(saved.counted_by),
+            "at": timezone.localtime(saved.counted_at).strftime("%Y-%m-%d %H:%M"),
+            "files": count_files_json(experiment, saved.run),
+        },
     }
 
 
@@ -286,7 +369,7 @@ class ViewerUploadView(LoginRequiredMixin, ExperimentAccessMixin, View):
 
     def post(self, request, pk):
         experiment = get_object_or_404(Experiment, pk=pk)
-        back = "substrate" if request.POST.get("next") == "substrate" else "viewer"
+        back = request.POST.get("next") if request.POST.get("next") in ("substrate", "count") else "viewer"
         form = ViewerUploadForm(request.POST, request.FILES)
         if not form.is_valid():
             for errors in form.errors.values():
@@ -319,8 +402,8 @@ class ViewerUploadView(LoginRequiredMixin, ExperimentAccessMixin, View):
             return redirect(tab_url(experiment, tool=back))
         n = len(saved)
         messages.success(request, f"{n} image{'s' if n > 1 else ''} uploaded. You can also find {'them' if n > 1 else 'it'} in the Files tab.")
-        if request.POST.get("next") == "substrate":  # uploaded from the substrate tool: open it there
-            return redirect(tab_url(experiment, tool="substrate", file=first_pk))
+        if back in ("substrate", "count"):  # uploaded from the substrate or count tool: open it there
+            return redirect(tab_url(experiment, tool=back, file=first_pk))
         return redirect(tab_url(experiment, tool="viewer", view=first_pk))
 
 
@@ -751,3 +834,86 @@ class SubstrateNearView(LoginRequiredMixin, ExperimentAccessMixin, View):
                 if ok else f"Nothing was saved. {failure_reason(run)}")
         return JsonResponse({"ok": ok, "message": text, "run": run.pk, "state": substrate_state(experiment, attachment)},
                             status=200 if ok else 400)
+
+
+# ---------------------------------------------------------------------------
+# Count nuclei (TNT workflow step 5)
+# ---------------------------------------------------------------------------
+
+
+def _slices(request):
+    raw = request.GET.get("z", "")
+    return [int(v) for v in raw.split(",") if v.strip().isdigit()]
+
+
+class CountProjectionView(TiffMixin, View):
+    """PNG of the Z projection of chosen slices. ?z=3,7,11&m=max|sum|...&c=&lo=&hi=&size=&tint=red"""
+
+    def get(self, request, pk, file_pk):
+        attachment = self.tiff(pk, file_pk)
+        channel = _int(request, "c")
+        method = request.GET.get("m", "max")
+        try:
+            plane = nuclei.project(attachment.file.path, _slices(request), method, c=channel)
+            png, limits = nuclei.render_png(
+                plane, low_pct=_float(request, "lo", 0.1, 0, 50), high_pct=_float(request, "hi", 99.9, 50, 100),
+                max_side=min(_int(request, "size", 1600) or 1600, tiffview.MAX_SIDE),
+                tint=(1.0, 0.35, 0.25) if request.GET.get("tint") == "red" else None,
+            )
+        except (nuclei.CountError, tiffview.ViewError) as exc:
+            return JsonResponse({"error": str(exc)}, status=400)
+        response = HttpResponse(png, content_type="image/png")
+        response["X-Display-Range"] = f"{limits[0]:g}-{limits[1]:g}"
+        response["Cache-Control"] = "private, max-age=86400"
+        return response
+
+
+class CountStateView(TiffMixin, View):
+    def get(self, request, pk, file_pk):
+        attachment = self.tiff(pk, file_pk)
+        try:
+            return JsonResponse(count_state(attachment.experiment, attachment))
+        except tiffview.ViewError as exc:
+            return JsonResponse({"error": str(exc)}, status=400)
+
+
+class CountSaveView(LoginRequiredMixin, ExperimentAccessMixin, View):
+    """Save the count of one image (points, slices, projection) and write its files. Answers JSON."""
+
+    required_role = Role.EDITOR
+
+    def post(self, request, pk):
+        experiment = get_object_or_404(Experiment, pk=pk)
+        file_id = request.POST.get("file", "")
+        attachment = get_object_or_404(Attachment.objects.active(), pk=file_id if file_id.isdigit() else 0,
+                                       experiment=experiment)
+        if not attachment.is_tiff:
+            return JsonResponse({"ok": False, "message": "Nuclei are counted on a TIFF stack."}, status=400)
+        membrane_id = request.POST.get("membrane", "")
+        membrane = (Attachment.objects.active().filter(pk=membrane_id, experiment=experiment).first()
+                    if membrane_id.isdigit() else None)
+        membrane_c = request.POST.get("membrane_channel", "")
+        method = request.POST.get("projection", "max")
+        slices = [int(v) for v in request.POST.get("slices", "").split(",") if v.strip().isdigit()]
+        try:
+            lo = min(max(float(request.POST.get("lo", 0.1)), 0), 50)
+            hi = min(max(float(request.POST.get("hi", 99.9)), 50), 100)
+        except ValueError:
+            lo, hi = 0.1, 99.9
+        channel = request.POST.get("channel", "0")
+        try:
+            count, run = run_count_nuclei(
+                experiment, request.user, attachment, int(channel) if channel.isdigit() else -1, slices, method,
+                request.POST.get("points", "[]"), lo, hi, membrane=membrane,
+                membrane_channel=int(membrane_c) if membrane_c.isdigit() else None,
+                add_entry=request.POST.get("add_entry") == "on",
+                save_projection=request.POST.get("save_projection") == "on", notes=request.POST.get("notes", "")[:500],
+            )
+        except (nuclei.CountError, tiffview.ViewError) as exc:
+            return JsonResponse({"ok": False, "message": f"Nothing was saved. {exc}"}, status=400)
+        if not count:
+            return JsonResponse({"ok": False, "message": f"Nothing was saved. {failure_reason(run)}"}, status=400)
+        n = run.outputs.count()
+        return JsonResponse({"ok": True, "run": run.pk,
+                             "message": f"Count saved: {count.counted} nuclei. {n} files in the Files tab.",
+                             "state": count_state(experiment, attachment)})

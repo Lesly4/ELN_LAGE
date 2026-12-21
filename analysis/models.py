@@ -21,6 +21,7 @@ class AnalysisRun(models.Model):
         ND2_TO_TIFF = "nd2_to_tiff", "Convert Nikon .nd2 to TIFF"
         REMOVE_SUBSTRATE = "remove_substrate", "Remove substrate slices"
         REMOVE_NEAR_SUBSTRATE = "remove_near_substrate", "Remove slices close to the substrate"
+        COUNT_NUCLEI = "count_nuclei", "Count nuclei"
 
     class Status(models.TextChoices):
         SUCCESS = "success", "Finished"
@@ -74,6 +75,10 @@ class AnalysisOutput(models.Model):
         CHANNEL = "channel", "One channel (mono TIFF)"
         SUBSTACK = "substack", "Slices above the substrate"
         ABOVE = "above", "Slices far enough above the substrate"
+        COUNT_TABLE = "count_table", "Nuclei count (CSV, one row per point)"
+        COUNT_IMAGE = "count_image", "Nuclei count (PNG with numbered points)"
+        COUNT_ROI = "count_roi", "Nuclei count (Fiji Multi-point .roi)"
+        PROJECTION = "projection", "Z projection of chosen slices"
 
     run = models.ForeignKey(AnalysisRun, on_delete=models.CASCADE, related_name="outputs")
     file = models.ForeignKey("experiments.Attachment", on_delete=models.CASCADE, related_name="produced_by")
@@ -130,3 +135,39 @@ class SubstrateMark(models.Model):
     @property
     def removed(self):
         return f"{self.substrate_start}–{self.total_slices}" if self.substrate_start < self.total_slices else str(self.total_slices)
+
+
+class NucleiCount(models.Model):
+    """Step 5 of the TNT workflow: the nuclei counted on one image (Fiji: Multi-point tool).
+
+    The experimentalist chooses a few slices of the Hoechst stack, a Z projection
+    (Max, Sum, ...), and clicks each nucleus. Cells cut by the edge of the image
+    (seen on the membrane channel) can be marked "excluded": they are kept in the
+    record but not counted. One count per image; it can be reopened and changed.
+    Each save also makes an AnalysisRun with the files (CSV, PNG, .roi).
+    """
+
+    experiment = models.ForeignKey("experiments.Experiment", on_delete=models.CASCADE, related_name="nuclei_counts")
+    file = models.OneToOneField("experiments.Attachment", on_delete=models.CASCADE, related_name="nuclei_count",
+                                help_text="The nuclei (Hoechst) stack the points were clicked on.")
+    channel = models.PositiveIntegerField(default=0, help_text="Channel of `file` used (0 for a one-channel file).")
+    membrane = models.ForeignKey("experiments.Attachment", on_delete=models.SET_NULL, null=True, blank=True,
+                                 related_name="+", help_text="Membrane image shown next to it (TRITC / WGA).")
+    membrane_channel = models.PositiveIntegerField(null=True, blank=True)
+    slices = models.JSONField(default=list, help_text="Slices merged, counted from 1.")
+    projection = models.CharField(max_length=20, default="max")
+    display = models.JSONField(default=dict, blank=True, help_text="Contrast used while counting.")
+    points = models.JSONField(default=list, help_text='[{"x": px, "y": px, "excluded": bool}] in click order.')
+    counted = models.PositiveIntegerField(default=0)
+    excluded = models.PositiveIntegerField(default=0)
+    notes = models.CharField(max_length=500, blank=True)
+    run = models.ForeignKey(AnalysisRun, on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+                            help_text="The last save (its files: CSV, PNG, .roi).")
+    counted_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    counted_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["file__original_name"]
+
+    def __str__(self):
+        return f"{self.file.original_name}: {self.counted} nuclei"

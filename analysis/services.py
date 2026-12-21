@@ -463,3 +463,166 @@ def run_remove_near_substrate(experiment, user, mark, sources, distance_um=None,
         run.entry = entry
         run.save(update_fields=["entry"])
     return run
+
+
+# ---------------------------------------------------------------------------
+# Step 5 of the TNT workflow: count the nuclei
+# ---------------------------------------------------------------------------
+
+
+def nuclei_partner(attachment, info=None):
+    """The membrane image to show next to a nuclei image: (file, channel) or (None, None).
+
+    A multi-channel file holds both: the membrane is its WGA/TRITC channel. A one-channel
+    file made by the ELN (conversion, step 3 or 4) has sister files from the same run and
+    position: the one whose channel looks like a membrane stain is used.
+    """
+    from . import nuclei
+    from .tiffview import describe
+
+    info = info or describe(attachment.file.path)
+    if info["c"] > 1:
+        nuc = nuclei.guess_channel(info["channels"], nuclei.NUCLEI_WORDS)
+        mem = nuclei.guess_channel(info["channels"], nuclei.MEMBRANE_WORDS)
+        if mem is None or mem == nuc:
+            mem = next((i for i in range(info["c"]) if i != (nuc or 0)), None)
+        return attachment, mem
+    made = AnalysisOutput.objects.filter(file=attachment).first()
+    if not made:
+        return None, None
+    sisters = [o for o in AnalysisOutput.objects.filter(run=made.run, position=made.position)
+               .exclude(file=attachment).select_related("file") if o.channel and not o.file.is_deleted]
+    for o in sisters:
+        if any(w in o.channel.lower() for w in nuclei.MEMBRANE_WORDS):
+            return o.file, 0
+    return (sisters[0].file, 0) if sisters else (None, None)
+
+
+def nuclei_channel(info):
+    """The channel of a file to count on: the Hoechst/DAPI one if the names say so, else the first."""
+    from . import nuclei
+    found = nuclei.guess_channel(info["channels"], nuclei.NUCLEI_WORDS)
+    return 0 if found is None else found
+
+
+def run_count_nuclei(experiment, user, attachment, channel, slices, method, points, low_pct=0.1, high_pct=99.9,
+                     membrane=None, membrane_channel=None, add_entry=True, save_projection=False, notes=""):
+    """Save the count of one image: update its NucleiCount, and write the files in a new run
+    (CSV, PNG with numbered points, Fiji .roi, and on request the projection as TIFF).
+
+    Returns (count, run). All or nothing: if a file cannot be written, nothing is saved.
+    """
+    from . import nuclei
+    from .models import NucleiCount
+    from .tiffview import describe
+
+    info = describe(attachment.file.path)
+    exact_calibration(info, attachment)
+    if not 0 <= channel < info["c"]:
+        raise nuclei.CountError("Unknown channel.")
+    points = nuclei.clean_points(points, info["width"], info["height"])
+    plane = nuclei.project(attachment.file.path, slices, method, c=channel)
+    slices = sorted({int(s) for s in slices})
+    counted = sum(1 for p in points if not p["excluded"])
+    excluded = len(points) - counted
+    pixel = info.get("pixel_size_um")
+    stem = Path(attachment.original_name).stem
+    z_text = ", ".join(map(str, slices))
+    meta = {
+        "image": attachment.original_name, "image_sha256": attachment.sha256,
+        "channel": info["channels"][channel], "slices merged": z_text,
+        "z projection": nuclei.PROJECTIONS[method], "nuclei counted": counted,
+        "cells excluded (cut by the edge)": excluded, "pixel size (um)": pixel if pixel else "unknown",
+        "counted by": str(user), "date": timezone.localtime().strftime("%Y-%m-%d %H:%M"),
+    }
+    run = AnalysisRun.objects.create(
+        experiment=experiment, workflow=AnalysisRun.Workflow.COUNT_NUCLEI, status=AnalysisRun.Status.FAILED,
+        parameters={"slices": slices, "projection": method, "projection_name": nuclei.PROJECTIONS[method],
+                    "channel": info["channels"][channel], "contrast_pct": [low_pct, high_pct],
+                    "counted": counted, "excluded": excluded,
+                    "membrane": membrane.original_name if membrane else "",
+                    "rule": "manual count (Multi-point); cells cut by the edge marked excluded, not counted"},
+        software=converters.software_versions(), notes=notes, started_by=user, started_at=timezone.now(),
+    )
+    log, saved = [], []
+    kinds = AnalysisOutput.Kind
+    try:
+        with transaction.atomic(), tempfile.TemporaryDirectory() as tmp:
+            files = [
+                (f"{stem}_count.csv", nuclei.counts_csv(points, pixel, meta).encode("utf-8"), kinds.COUNT_TABLE,
+                 Attachment.Category.ANALYSIS, f"Nuclei counting: {counted} nuclei, one row per point"),
+                (f"{stem}_count.png", nuclei.counted_png(plane, points, low_pct, high_pct, pixel), kinds.COUNT_IMAGE,
+                 Attachment.Category.IMAGE, f"Nuclei counting: {nuclei.PROJECTIONS[method]} of slices {z_text}, numbered points"),
+            ]
+            if counted:
+                files.append((f"{stem}_count.roi", nuclei.multipoint_roi(points, f"{stem}_count"), kinds.COUNT_ROI,
+                              Attachment.Category.ANALYSIS, f"Nuclei counting: {counted} points, opens in Fiji as a Multi-point"))
+            for name, data, kind, category, text in files:
+                path = Path(tmp) / name
+                path.write_bytes(data)
+                files_meta = {"bytes": len(data)}
+                attachment_out = _save_attachment(experiment, user, path, name, category, f"{text} (analysis run #{run.pk})")
+                saved.append(attachment_out.file.name)
+                AnalysisOutput.objects.create(run=run, file=attachment_out, source=attachment, kind=kind,
+                                              channel=info["channels"][channel], image_info=files_meta)
+                log.append(f"wrote {name}")
+            if save_projection:
+                name = f"{stem}_{method}_z{'-'.join(map(str, slices))}.tif"
+                path = Path(tmp) / name
+                shape, dtype = nuclei.write_projection_tiff(path, plane, pixel, {
+                    "z_projection": nuclei.PROJECTIONS[method], "slices": slices, "source_file": attachment.original_name,
+                    "source_sha256": attachment.sha256, "pixel_size_um": [pixel, pixel, None], "analysis_run": run.pk})
+                out = _save_attachment(experiment, user, path, name, Attachment.Category.PROCESSED,
+                                       f"{nuclei.PROJECTIONS[method]} of slices {z_text} of {attachment.original_name} "
+                                       f"(analysis run #{run.pk})")
+                saved.append(out.file.name)
+                AnalysisOutput.objects.create(run=run, file=out, source=attachment, kind=kinds.PROJECTION,
+                                              channel=info["channels"][channel],
+                                              image_info={"shape": shape, "axes": "YX", "dtype": dtype})
+                log.append(f"wrote {name} {shape} {dtype}")
+            count, _ = NucleiCount.objects.update_or_create(file=attachment, defaults={
+                "experiment": experiment, "channel": channel, "membrane": membrane, "membrane_channel": membrane_channel,
+                "slices": slices, "projection": method, "display": {"lo": low_pct, "hi": high_pct}, "points": points,
+                "counted": counted, "excluded": excluded, "notes": notes, "run": run, "counted_by": user,
+            })
+            run.status = AnalysisRun.Status.SUCCESS
+    except Exception as exc:
+        log.append(f"FAILED: {exc}")
+        _discard_files(saved)
+        count = None
+    run.inputs.set([attachment] + ([membrane] if membrane and membrane != attachment else []))
+    run.input_info = {str(attachment.pk): {"name": attachment.original_name, "sha256": attachment.sha256,
+                                           "z": info["z"], "pixel_size_um": [pixel, pixel, info.get("z_step_um")]}}
+    run.finished_at = timezone.now()
+    run.log = "\n".join(log)
+    run.save()
+    if count and add_entry:
+        write_count_entry(run, count, info)
+    return count, run
+
+
+def write_count_entry(run, count, info):
+    """A 'Result (measured)' notebook entry with the count and the PNG attached."""
+    from . import nuclei
+    outputs = list(run.outputs.select_related("file"))
+    files = "".join(f"<li>{escape(o.file.original_name)}</li>" for o in outputs)
+    html = (
+        f"<p><strong>Nuclei counting</strong> (analysis run #{run.pk})</p>"
+        f"<p><strong>{count.counted} nuclei</strong> counted on {escape(count.file.original_name)}"
+        f" ({escape(info['channels'][count.channel])}).</p>"
+        "<table><tbody>"
+        f"<tr><td>Slices merged</td><td>{', '.join(map(str, count.slices))} (of {info['z']})</td></tr>"
+        f"<tr><td>Z projection</td><td>{nuclei.PROJECTIONS[count.projection]}</td></tr>"
+        f"<tr><td>Cells excluded (cut by the edge)</td><td>{count.excluded}</td></tr>"
+        f"<tr><td>Membrane image looked at</td><td>{escape(count.membrane.original_name) if count.membrane else 'none'}</td></tr>"
+        "</tbody></table>"
+        f"<p>Files (Files tab, nuclei counting):</p><ul>{files}</ul>"
+    )
+    if run.notes:
+        html += f"<p>Notes: {escape(run.notes)}</p>"
+    entry = Entry.objects.create(experiment=run.experiment, entry_type=Entry.EntryType.RESULT, content=sanitize(html),
+                                 author=run.started_by, occurred_at=run.started_at)
+    Attachment.objects.filter(pk__in=[o.file_id for o in outputs]).update(entry=entry)
+    run.entry = entry
+    run.save(update_fields=["entry"])
+    return entry

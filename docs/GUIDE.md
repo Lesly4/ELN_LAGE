@@ -1768,3 +1768,40 @@ Lesly: deleting files one by one in the Files tab takes too long. Now:
 - "Delete selected" opens ONE confirmation page that lists the files, with their size and date. Confirming deletes them all.
 - Same rule as for one file: a soft delete (the file stays in storage with who deleted it and when). Only files of this experiment can be deleted. A viewer gets 403.
 - Code: `AttachmentBulkDeleteView` (experiments/views.py, URL `/<pk>/files/delete/`, `ids` = the ticked files, at most 500), `static/js/files-select.js`, the `items` list in confirm_delete.html. Tests: `test_delete_several_files_at_once`, `test_viewer_cannot_delete_several_files`. 183 tests.
+
+## Step 64. Count nuclei (TNT workflow step 5)
+
+Lesly sent step 5 of the protocol (Fiji: Hoechst stack after the substrate removal, choose a few slices, Image › Stacks › Z Project, open the TRITC/WGA image next to it, Multi-point tool on each nucleus, Analyze › Measure, save the CSV in "nuclei counting", then a PNG and the selection as .roi). A mockup was approved for a first version ("build something, we evaluate it later"). New card: **Count nuclei**.
+
+**Layout** (same style as the substrate tool: framed panes on the left, numbered steps on the right)
+
+- Pane *Nuclei · Hoechst*: the Z projection of the chosen slices. Click = add a numbered point (click order, like Fiji). Click a point = remove it. Wheel = zoom, drag = move.
+- Pane *Membrane · WGA 488*: the Max projection of the same slices of the membrane image, with the same points and the same zoom, to see whether a cell is complete. The membrane file is found automatically: the other channel of a multipage file, or the sister file of the same conversion / step 3 / step 4 run whose channel name contains WGA, TRITC, membrane or phalloidin.
+- Strip *Slices to merge*: one thumbnail per slice, tick the ones to merge. The tool starts with one slice near the start, one in the middle and one near the end (`suggested_slices`, e.g. 3, 6, 10 of 12).
+- ① slices, ② projection (Max, Sum, Average, Median, Std dev, Min), ③ Count / **Exclude** (orange ✕: a cell cut by the edge, recorded but not counted) / Undo (also Ctrl+Z), ④ Save.
+
+**Decisions taken without Lesly (to review together)**
+
+1. "Exclude" exists, so the record says which cells were left out and why.
+2. One count per image: it is saved with the slices and projection used, and can be reopened and changed. Each save writes new files (a new analysis run); earlier files stay in the Files tab.
+3. The slice numbers chosen ("SAVE THE NUMBER YOU SELECTED") are written in the CSV header and in the notebook entry.
+4. No 8-bit conversion and no "Apply" of the contrast: the contrast is for display only. The projection is computed from the real 16-bit values; Sum, Average and Std dev give 32-bit float, like Fiji, so nothing is clipped.
+
+**Files written by Save count** (category Analysis or Image, description "Nuclei counting ...")
+
+- `<image>_count.csv`: `#` lines (image, checksum, channel, slices, projection, counts, pixel size, who, when), then `n,status,x_px,y_px,x_um,y_um`, one row per point (excluded rows have no number).
+- `<image>_count.png`: the projection with the numbered points, the excluded crosses and a scale bar.
+- `<image>_count.roi`: an ImageJ Multi-point selection of the counted points (written by hand in `analysis/nuclei.py`, format of ImageJ's RoiEncoder with sub-pixel coordinates). Checked with the independent `roifile` reader. In Fiji: open the PNG or the projection, then the .roi.
+- Optional: `<image>_<projection>_z3-6-10.tif`, the projection itself (calibration kept).
+- Optional notebook entry of type *Result (measured)* with the count and the files attached.
+
+**Code**
+
+- `analysis/nuclei.py`: `project()` (Fiji's Z Project maths), `render_png()`, `clean_points()`, `counts_csv()`, `counted_png()`, `multipoint_roi()` / `read_multipoint_roi()`, `write_projection_tiff()`.
+- Model `NucleiCount` (migration 0005): one per image file, with channel, membrane file, slices, projection, contrast, points `[{x, y, excluded}]` in full-size pixels, counts, last run. New workflow `count_nuclei` and output kinds `count_table`, `count_image`, `count_roi`, `projection`.
+- `services.run_count_nuclei()` (all or nothing), `nuclei_partner()`, `write_count_entry()`.
+- Views: `CountProjectionView` (`/<pk>/files/<id>/tiff/projection/?z=3,6,10&m=sum&c=0`), `CountStateView` (`/<pk>/analysis/count/file/<id>/`), `CountSaveView` (`/<pk>/analysis/count/`, editors only). `count_choices()` opens first a Hoechst/DAPI file not counted yet, preferring step 4, then step 3 files.
+- `static/js/nuclei-count.js`, styles `.nc-*` in eln.css. Leaving the page with unsaved points asks for confirmation.
+- Tests: `NucleiCountTests` (8). 191 tests.
+
+**Not done yet**: automatic nuclei detection (could later suggest points to accept or remove), counting the TNTs themselves (next protocol step), a summary table of the counts of all images.

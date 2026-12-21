@@ -29,6 +29,12 @@ viewer_files (each with .made_by run or None), other_images [(experiment, files)
       <span class="tool-text">Steps 2 to 4 for TNTs: mark the slice where the glass starts, remove the glass slices, then remove the first 5 µm above it. Each step saves new TIFFs (all channels); the originals stay as they are.</span>
       <span class="tool-count">{{ substrate_marks|length }} image{{ substrate_marks|length|pluralize }} marked · {{ trimmed_count }} done</span>
     </button>
+    <button type="button" class="tool-card" data-open-tool="count">
+      <span class="tool-icon tool-icon-count"><i class="bi bi-plus-circle-dotted"></i></span>
+      <span class="tool-title">Count nuclei</span>
+      <span class="tool-text">Step 5 for TNTs: merge a few Hoechst slices (Max, Sum ...), click each nucleus, check the cells on the membrane image. Saves a CSV, a PNG and a Fiji .roi.</span>
+      <span class="tool-count">{% with n=experiment.nuclei_counts.count %}{{ n }} image{{ n|pluralize }} counted{% endwith %}</span>
+    </button>
     <div class="tool-card tool-card-soon" aria-disabled="true">
       <span class="tool-icon tool-icon-soon"><i class="bi bi-plus-lg"></i></span>
       <span class="tool-title">Next analysis steps</span>
@@ -428,6 +434,131 @@ viewer_files (each with .made_by run or None), other_images [(experiment, files)
       <input type="hidden" name="next" value="substrate"><input type="hidden" name="category" value="image">
       <input type="hidden" name="description" value="Uploaded in the substrate tool">
       <input type="file" name="files" accept=".tif,.tiff" class="sub-upload-input">
+    </form>
+    {% endif %}
+  </section>
+
+
+
+
+  {% comment %}
+  ================= Tool: count nuclei (TNT workflow, step 5) =================
+     Left: the nuclei projection (click = point) and the membrane image with the same points,
+     then the strip of slices to merge and the contrast. Right: image, ① slices, ② projection,
+     ③ count, ④ save. nuclei-count.js fills it.
+  {% endcomment %}
+  <section class="tool-panel" data-tool-panel="count" hidden>
+    <div class="tool-panel-header">
+      <button type="button" class="btn btn-link tool-back" data-tool-back><i class="bi bi-arrow-left"></i> All analysis tools</button>
+      <span class="tool-icon tool-icon-count small-icon"><i class="bi bi-plus-circle-dotted"></i></span>
+      <h2>Count nuclei</h2>
+    </div>
+    {% if count_files %}
+    <div class="sub-tool nc-tool" data-nuclei-count data-can-edit="{{ can_edit|yesno:'1,' }}" data-first="{{ count_first.pk|default:'' }}"
+         data-state="{% url 'analysis:count_state' experiment.pk 0 %}" data-save="{% url 'analysis:count_save' experiment.pk %}">
+      {% csrf_token %}
+      <div class="sub-main">
+        <div class="nc-views">
+          <section class="sub-pane nc-pane active" data-pane="nuclei">
+            <header class="sub-pane-head"><span class="sub-pane-dot" style="--dot:#22d3ee"></span>Nuclei · <span class="nc-nuc-channel"></span><span class="sub-pane-info nc-proj-label"></span></header>
+            <div class="sub-pane-body nc-body"><div class="nc-stage"><img class="nc-img" alt="Projection of the nuclei channel" draggable="false"><svg class="nc-svg"></svg></div></div>
+            <footer class="sub-pane-foot"><span class="nc-hint">click: add · click a point: remove · wheel: zoom · drag: move</span><span><i class="nc-key nc-key-c"></i> counted <i class="nc-key nc-key-x">✕</i> excluded</span></footer>
+          </section>
+          <section class="sub-pane nc-pane" data-pane="membrane">
+            <header class="sub-pane-head"><span class="sub-pane-dot" style="--dot:#f97316"></span>Membrane · <span class="nc-mem-channel"></span><span class="sub-pane-info">Max of the same slices</span></header>
+            <div class="sub-pane-body nc-body"><div class="nc-stage"><img class="nc-img" alt="Projection of the membrane channel" draggable="false"><svg class="nc-svg"></svg></div>
+              <div class="nc-none" hidden>No membrane image found for this file.</div></div>
+            <footer class="sub-pane-foot"><span class="nc-mem-name"></span></footer>
+          </section>
+        </div>
+        <section class="sub-pane nc-strip-pane">
+          <header class="sub-pane-head"><span class="sub-pane-dot" style="--dot:#a78bfa"></span>Slices to merge · <span class="nc-nuc-channel"></span><span class="sub-pane-info nc-strip-info"></span></header>
+          <div class="nc-strip"></div>
+          <footer class="sub-pane-foot"><span>Tick the slices that show the nuclei best: one near the start, one in the middle, one near the end. Slice 1 is the top of the stack.</span></footer>
+        </section>
+        <div class="sub-bar">
+          <div class="sub-bar-group"><label title="Darkest shown value (percentile)">Black</label><input type="range" class="form-range nc-lo" min="0" max="20" step="0.1" value="0.1"></div>
+          <div class="sub-bar-group"><label title="Brightest shown value (percentile)">White</label><input type="range" class="form-range nc-hi" min="80" max="100" step="0.1" value="99.9"></div>
+          <button type="button" class="btn btn-sm btn-outline-light nc-fit" title="Show the whole image"><i class="bi bi-arrows-fullscreen"></i> Reset zoom</button>
+          <span class="sub-hint">display only, the file is not changed</span>
+        </div>
+      </div>
+
+      <aside class="sub-panel">
+        <section class="sub-box">
+          <h4><i class="bi bi-image"></i> Image</h4>
+          <div class="sub-name nc-name"></div>
+          <div class="sub-facts nc-facts"></div>
+          <div class="sub-buttons">
+            <button type="button" class="btn btn-sm btn-light" data-bs-toggle="modal" data-bs-target="#nc-pick-modal"><i class="bi bi-folder2-open"></i> Choose</button>
+            {% if can_edit %}<button type="button" class="btn btn-sm btn-outline-light nc-upload-btn"><i class="bi bi-upload"></i> Upload</button>{% endif %}
+          </div>
+          <div class="sub-others nc-partner"></div>
+        </section>
+        <section class="sub-box">
+          <h4><span class="sub-n nc-n-1">1</span> Choose the slices</h4>
+          <div class="sub-line"><label>Merge</label><b class="nc-slices-text"></b></div>
+          <div class="sub-hint">Tick them in the strip under the images. <button type="button" class="btn btn-link btn-sm p-0 nc-suggest">Start, middle, end</button></div>
+        </section>
+        <section class="sub-box">
+          <h4><span class="sub-n nc-n-2">2</span> Z projection</h4>
+          <div class="nc-seg" role="group" aria-label="Z projection">
+            <button type="button" data-m="max">Max</button><button type="button" data-m="sum">Sum</button><button type="button" data-m="average">Average</button>
+            <button type="button" data-m="median">Median</button><button type="button" data-m="sd">Std dev</button><button type="button" data-m="min">Min</button>
+          </div>
+          <div class="sub-hint mt-1">Switch freely: your points stay where they are.</div>
+        </section>
+        <section class="sub-box">
+          <h4><span class="sub-n nc-n-3">3</span> Count the nuclei</h4>
+          <div class="nc-count"><span class="nc-count-n">0</span><span>nuclei counted<br><span class="sub-hint nc-excluded-text"></span></span></div>
+          {% if can_edit %}
+          <div class="nc-modes">
+            <button type="button" class="active" data-mode="count"><i class="bi bi-record-circle"></i> Count</button>
+            <button type="button" data-mode="exclude" title="A cell cut by the edge of the image: recorded, not counted"><i class="bi bi-x-lg"></i> Exclude</button>
+            <button type="button" class="nc-undo" title="Undo (Ctrl+Z)"><i class="bi bi-arrow-counterclockwise"></i> Undo</button>
+          </div>
+          {% endif %}
+        </section>
+        <section class="sub-box sub-box-last">
+          <h4><span class="sub-n nc-n-4">4</span> Save the count</h4>
+          {% if can_edit %}
+          <div class="form-check"><input class="form-check-input" type="checkbox" id="nc-tiff"><label class="form-check-label" for="nc-tiff">Also save the projection as TIFF</label></div>
+          <div class="form-check"><input class="form-check-input" type="checkbox" id="nc-entry" checked><label class="form-check-label" for="nc-entry">Record in the notebook</label></div>
+          <button type="button" class="btn btn-sm btn-success w-100 mt-2 nc-save"><i class="bi bi-save"></i> <span>Save count</span></button>
+          {% endif %}
+          <div class="nc-saved"></div>
+          <div class="sub-status nc-status"></div>
+        </section>
+      </aside>
+    </div>
+
+    <div class="modal fade" id="nc-pick-modal" tabindex="-1" aria-labelledby="nc-pick-title">
+      <div class="modal-dialog modal-xl modal-dialog-scrollable"><div class="modal-content">
+        <div class="modal-header"><h2 class="modal-title fs-5" id="nc-pick-title">Choose the nuclei stack</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+        <div class="modal-body"><div class="tv-pick-grid">
+          {% for a in count_files %}
+          <button type="button" class="tv-pick-tile sub-pick-tile" data-nc-file="{{ a.pk }}" data-bs-dismiss="modal" title="{{ a.original_name }}">
+            <img src="{% url 'analysis:tiff_plane' experiment.pk a.pk %}?mip=1&amp;size=160" alt="" loading="lazy">
+            {% if a.count %}<span class="sub-badge sub-badge-done" data-nc-badge="{{ a.pk }}"><i class="bi bi-check-lg"></i> {{ a.count.counted }} nuclei</span>{% else %}<span class="sub-badge sub-badge-done" data-nc-badge="{{ a.pk }}" hidden></span>{% endif %}
+            <span class="tv-pick-name">{{ a.original_name }}</span>
+            <span class="tv-pick-meta">{{ a.size|filesizeformat }} · {{ a.uploaded_at|date:"Y-m-d" }}</span>
+          </button>
+          {% endfor %}
+        </div></div>
+      </div></div>
+    </div>
+    {% else %}
+    <div class="tv-empty"><i class="bi bi-plus-circle-dotted"></i><p>No TIFF stack in this experiment yet. Convert an .nd2 file or upload the Hoechst stack.</p>
+      {% if can_edit %}<button type="button" class="btn btn-sm btn-primary nc-upload-btn"><i class="bi bi-upload"></i> Upload a TIFF stack</button>{% endif %}</div>
+    {% endif %}
+    {% if can_edit %}
+    <form class="nc-upload-form" method="post" enctype="multipart/form-data" action="{% url 'analysis:view_upload' experiment.pk %}"
+          data-upload-progress="Upload complete. Checking the image..." hidden>
+      {% csrf_token %}
+      <input type="hidden" name="next" value="count"><input type="hidden" name="category" value="image">
+      <input type="hidden" name="description" value="Uploaded in the Count nuclei tool">
+      <input type="file" name="files" accept=".tif,.tiff" class="nc-upload-input">
     </form>
     {% endif %}
   </section>

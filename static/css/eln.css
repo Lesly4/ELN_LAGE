@@ -800,3 +800,57 @@ button.tool-card:hover, button.tool-card:focus-visible { box-shadow: 0 6px 18px 
 .files-select-bar[hidden] { display: none; }
 .files-select-count { font-weight: 600; }
 .eln-delete-list { max-height: 50vh; overflow: auto; padding-left: 1.2rem; }
+
+/* "Count nuclei" tool (TNT step 5): nuclei projection | membrane, slice strip below, steps on the right */
+.tool-icon-count { background: #0e9f9e; }
+.nc-tool .sub-pane-dot { background: var(--dot, #2ad1d1); }
+.nc-views { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+.nc-body { flex: none; aspect-ratio: 1 / 1; padding: 0; position: relative; overflow: hidden; background: #000; }
+.nc-stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; line-height: 0; }
+.nc-stage .nc-img { display: block; user-select: none; }
+.nc-pane[data-pane="nuclei"] .nc-body { cursor: crosshair; }
+.nc-pane[data-pane="membrane"] .nc-body { cursor: crosshair; }
+.nc-body.nc-dragging { cursor: grabbing !important; }
+.nc-svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.nc-pt circle { fill: #22d3ee; stroke: #04262d; }
+.nc-pt text { fill: #67e8f9; font-weight: 700; paint-order: stroke; stroke: #000; font-family: system-ui, sans-serif; }
+.nc-ex line { stroke: #f59e0b; stroke-linecap: round; }
+.nc-none { position: absolute; inset: 0; display: grid; place-items: center; color: #8aa0b8; font-size: .85rem; }
+.nc-key { display: inline-block; width: .55rem; height: .55rem; font-style: normal; margin-left: .5rem; }
+.nc-key-c { border-radius: 50%; background: #22d3ee; }
+.nc-key-x { width: auto; height: auto; color: #f59e0b; font-weight: 700; }
+.nc-strip { display: flex; gap: .45rem; padding: .55rem; overflow-x: auto; }
+.nc-th { flex: none; width: 4.3rem; border: 2px solid transparent; border-radius: .35rem; background: none; padding: 2px; color: #c9d6e3;
+  opacity: .55; cursor: pointer; }
+.nc-th img { display: block; width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border-radius: .2rem; background: #000; }
+.nc-th span { display: flex; align-items: center; justify-content: center; gap: .3rem; font-size: .72rem; padding-top: 2px; }
+.nc-th span i { width: .75rem; height: .75rem; border: 1px solid #64748b; border-radius: 2px; font-size: .55rem; line-height: .7rem; color: #0b1420; }
+.nc-th.sel { border-color: #22d3ee; opacity: 1; }
+.nc-th.sel span i { background: #22d3ee; border-color: #22d3ee; }
+.nc-th:hover { opacity: 1; }
+.nc-tool .sub-bar { display: flex; flex-wrap: wrap; gap: .5rem 1.2rem; }
+.nc-tool .sub-bar .sub-bar-group { flex: 1 1 12rem; }
+.nc-tool .sub-pane-foot { flex-wrap: wrap; gap: .1rem .8rem; }
+.nc-tool .sub-pane-head { white-space: nowrap; }
+.nc-tool .sub-pane-info { overflow: hidden; text-overflow: ellipsis; }
+.nc-seg { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid #475569; border-radius: .35rem; overflow: hidden; }
+.nc-seg button { background: none; border: 0; border-right: 1px solid #475569; border-bottom: 1px solid #475569; color: #e6edf5; padding: .3rem 0; font-size: .8rem; }
+.nc-seg button:nth-child(3n) { border-right: 0; }
+.nc-seg button:nth-child(n+4) { border-bottom: 0; }
+.nc-seg button.active { background: #0e9f9e; color: #fff; font-weight: 600; }
+.nc-count { display: flex; align-items: center; gap: .7rem; line-height: 1.2; }
+.nc-count-n { font-size: 2.3rem; font-weight: 700; color: #22d3ee; line-height: 1; }
+.nc-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: .35rem; margin-top: .55rem; }
+.nc-modes button { background: none; border: 1px solid #475569; border-radius: .35rem; color: #e6edf5; font-size: .8rem; padding: .3rem 0; }
+.nc-modes button.active[data-mode="count"] { border-color: #22d3ee; color: #22d3ee; background: rgba(34, 211, 238, .1); }
+.nc-modes button.active[data-mode="exclude"] { border-color: #f59e0b; color: #f59e0b; background: rgba(245, 158, 11, .1); }
+.nc-n-1 { background: #7c3aed; }
+.nc-n-2 { background: #0e9f9e; }
+.nc-n-3 { background: #0891b2; }
+.nc-n-4 { background: #16a34a; }
+.nc-saved { margin-top: .5rem; font-size: .78rem; color: #c9d6e3; }
+.nc-saved ul { list-style: none; padding: 0; margin: .25rem 0 0; }
+.nc-saved ul { display: flex; flex-wrap: wrap; gap: .3rem; }
+.nc-saved li { display: inline-flex; gap: .3rem; align-items: center; padding: .1rem .45rem; border: 1px solid #2b3d55; border-radius: .3rem; }
+.nc-saved a { color: #8ec5ff; }
+.nc-changed { color: #f0b429; }

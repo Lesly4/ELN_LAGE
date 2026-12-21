@@ -881,3 +881,109 @@ class NearSubstrateTests(SubstrateFixture):
         self.assertTrue(np.array_equal(tifffile.imread(out.file.path).squeeze(), self.image.array[0, 1]))
         self.assertEqual(answer["state"]["near"]["n_slices"], 2)
         self.assertIn("the 2 slices right above the glass were removed", run.entry.content)
+
+
+class NucleiCountTests(SubstrateFixture):
+    """Step 5: count the nuclei on a Z projection of chosen slices (Fiji Multi-point)."""
+
+    def save(self, **extra):
+        data = {"file": self.dapi.pk, "channel": 0, "membrane": self.wga.pk, "membrane_channel": 0,
+                "slices": "1,3", "projection": "sum", "lo": 0.1, "hi": 99.9,
+                "points": json.dumps([{"x": 2, "y": 3}, {"x": 10.5, "y": 4.25}, {"x": 15, "y": 11, "excluded": True}])}
+        data.update(extra)
+        return self.client.post(reverse("analysis:count_save", args=[self.experiment.pk]), data)
+
+    def test_projections_match_fiji_maths(self):
+        from . import nuclei
+        stack = self.image.array[:, 0].astype(np.float64)  # DAPI, 5 slices
+        chosen = stack[[0, 2, 4]]
+        path = self.dapi.file.path
+        self.assertTrue(np.array_equal(nuclei.project(path, [1, 3, 5], "max"), chosen.max(0)))
+        self.assertTrue(np.array_equal(nuclei.project(path, [1, 3, 5], "min"), chosen.min(0)))
+        self.assertTrue(np.allclose(nuclei.project(path, [5, 1, 3], "sum"), chosen.sum(0)))  # order does not matter
+        self.assertTrue(np.allclose(nuclei.project(path, [1, 3, 5], "average"), chosen.mean(0)))
+        self.assertTrue(np.allclose(nuclei.project(path, [1, 3, 5], "sd"), chosen.std(0, ddof=1)))
+        self.assertTrue(np.array_equal(nuclei.project(path, [1, 3, 5], "median"), np.median(chosen, 0)))
+        self.assertEqual(nuclei.project(path, [1, 3], "sum").dtype, np.float32)  # never clipped
+        self.assertEqual(nuclei.project(path, [1, 3], "max").dtype, np.uint16)
+        with self.assertRaises(nuclei.CountError):
+            nuclei.project(path, [6], "max")
+
+    def test_roi_and_csv(self):
+        from . import nuclei
+        pts = [{"x": 2, "y": 3, "excluded": False}, {"x": 10.5, "y": 4.25, "excluded": False},
+               {"x": 15, "y": 11, "excluded": True}]
+        roi = nuclei.multipoint_roi(pts, "ctrl_count")
+        self.assertEqual(roi[:4], b"Iout")
+        self.assertEqual(nuclei.read_multipoint_roi(roi), [(2.0, 3.0), (10.5, 4.25)])  # excluded cell not in the .roi
+        text = nuclei.counts_csv(pts, 0.1, {"image": "x.tif"})
+        rows = [line for line in text.splitlines() if not line.startswith("#")]
+        self.assertEqual(rows[0], "n,status,x_px,y_px,x_um,y_um")
+        self.assertEqual(rows[2], "2,counted,10.50,4.25,1.0500,0.4250")
+        self.assertEqual(rows[3], ",excluded,15.00,11.00,1.5000,1.1000")
+
+    def test_state_finds_the_membrane_and_suggests_slices(self):
+        state = self.client.get(reverse("analysis:count_state", args=[self.experiment.pk, self.dapi.pk])).json()
+        self.assertEqual(state["channels"], ["DAPI"])
+        self.assertEqual(state["membrane"]["file"], self.wga.pk)
+        self.assertEqual(state["suggested"], [1, 2, 4])  # start, middle, end of 5 slices
+        self.assertIsNone(state["saved"])
+        # A multipage file holds both: the membrane is its WGA channel.
+        multi = self.client.get(reverse("analysis:count_state", args=[self.experiment.pk, self.multi.pk])).json()
+        self.assertEqual((multi["channel"], multi["membrane"]["channel"], multi["membrane"]["same_file"]), (0, 1, True))
+
+    def test_projection_png(self):
+        url = reverse("analysis:count_projection", args=[self.experiment.pk, self.dapi.pk])
+        response = self.client.get(url, {"z": "1,3", "m": "sum"})
+        self.assertEqual(response["Content-Type"], "image/png")
+        self.assertEqual(self.client.get(url, {"z": "9", "m": "sum"}).status_code, 400)
+        self.assertEqual(self.client.get(url, {"z": "1", "m": "nope"}).status_code, 400)
+
+    def test_save_writes_files_entry_and_can_be_changed(self):
+        from . import nuclei
+        from .models import NucleiCount
+        answer = self.save(add_entry="on", save_projection="on").json()
+        self.assertTrue(answer["ok"], answer)
+        count = NucleiCount.objects.get(file=self.dapi)
+        self.assertEqual((count.counted, count.excluded, count.slices, count.projection), (2, 1, [1, 3], "sum"))
+        run = AnalysisRun.objects.get(workflow="count_nuclei")
+        names = sorted(o.file.original_name for o in run.outputs.all())
+        self.assertEqual(names, ["ctrl_C1-DAPI_count.csv", "ctrl_C1-DAPI_count.png", "ctrl_C1-DAPI_count.roi",
+                                 "ctrl_C1-DAPI_sum_z1-3.tif"])
+        roi = Attachment.objects.get(original_name="ctrl_C1-DAPI_count.roi")
+        self.assertEqual(nuclei.read_multipoint_roi(Path(roi.file.path).read_bytes()), [(2.0, 3.0), (10.5, 4.25)])
+        csv_text = Path(Attachment.objects.get(original_name="ctrl_C1-DAPI_count.csv").file.path).read_text()
+        self.assertIn("# slices merged: 1, 3", csv_text)
+        self.assertIn("# nuclei counted: 2", csv_text)
+        tif = Attachment.objects.get(original_name="ctrl_C1-DAPI_sum_z1-3.tif")
+        self.assertTrue(np.allclose(tifffile.imread(tif.file.path), self.image.array[[0, 2], 0].astype(np.float32).sum(0)))
+        self.assertEqual(run.entry.entry_type, Entry.EntryType.RESULT)
+        self.assertIn("<strong>2 nuclei</strong>", run.entry.content)
+        self.assertEqual(answer["state"]["saved"]["counted"], 2)
+        # Reopened and changed: still one count for the image, a new run with new files.
+        self.assertTrue(self.save(points=json.dumps([{"x": 1, "y": 1}])).json()["ok"])
+        count.refresh_from_db()
+        self.assertEqual((NucleiCount.objects.count(), count.counted, count.excluded), (1, 1, 0))
+        self.assertEqual(AnalysisRun.objects.filter(workflow="count_nuclei", status="success").count(), 2)
+        # The badge of the Choose picker and the card say it is counted.
+        page = self.client.get(self.experiment.get_absolute_url())
+        self.assertContains(page, "1 nuclei")
+        self.assertContains(page, "1 image counted")
+
+    def test_bad_points_save_nothing(self):
+        answer = self.save(points=json.dumps([{"x": 99, "y": 1}]))
+        self.assertEqual(answer.status_code, 400)
+        self.assertIn("outside the image", answer.json()["message"])
+        self.assertFalse(Attachment.objects.filter(original_name__contains="_count").exists())
+        self.assertFalse(AnalysisRun.objects.filter(workflow="count_nuclei", status="success").exists())
+
+    def test_viewer_cannot_save(self):
+        viewer = User.objects.create_user("vic", password="pw-test-123")
+        ProjectMembership.objects.create(project=self.experiment.project, user=viewer, role="viewer")
+        self.client.force_login(viewer)
+        self.assertEqual(self.save().status_code, 403)
+
+    def test_tool_opens_on_the_nuclei_file(self):
+        page = self.client.get(self.experiment.get_absolute_url() + "?tool=count")
+        self.assertEqual(page.context["count_first"], self.dapi)
+        self.assertContains(page, 'data-open-tool="count"')
