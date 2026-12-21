@@ -1708,3 +1708,11 @@ The protocol (step 4, "tolgo gli stacks sotto 5 µm") opens the WGA and DAPI fil
 "Adjust brightness/contrast, do not press Apply" in the protocol only changes the display. That is how the ELN viewer and substrate views always work: contrast never changes the pixel values in the files.
 
 Small fix: box titles are written in capitals by CSS, which turned "µm" into "MM". The unit is now wrapped in `.sub-unit` (`text-transform: none`).
+
+## Step 57. Substrate tool layout: steps on the right, display and results under the views
+
+With step 4 the right-hand panel became too long, and the space under the four views was empty (Lesly). Now:
+- **Under the views:** a display bar (slice with arrows, channel, black and white contrast) and the **Result** box, with the files of ② and ③ side by side, each with per-file downloads and "Download all (.zip)".
+- **Right panel:** only the work, from top to bottom: Image (Choose / Upload), ① Mark, ② Remove the glass, ③ Remove the first µm above it, then the shared options (all channels, record each step in the notebook) and the status line.
+- The two "Record in the notebook" boxes became one (`#sub-entry`), used by ② and ③.
+- Only the layout changed (template, CSS, a few selectors in `substrate.js`); the server is the same.

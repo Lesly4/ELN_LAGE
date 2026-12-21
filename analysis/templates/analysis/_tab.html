@@ -335,6 +335,23 @@ viewer_files (each with .made_by run or None), other_images [(experiment, files)
             <footer class="sub-pane-foot"><span>Click the curve to go to a slice. The glass often shows as a rise near the end.</span></footer>
           </section>
         </div>
+        {# Display controls and results sit under the views, so the panel on the right only holds the steps #}
+        <div class="sub-bar">
+          <div class="sub-bar-group sub-bar-slice">
+            <label>Slice</label>
+            <button type="button" class="btn btn-sm btn-outline-light sub-z-prev" title="Previous slice (towards slice 1)"><i class="bi bi-chevron-left"></i></button>
+            <input type="range" class="form-range sub-z" min="0" value="0" aria-label="Slice">
+            <button type="button" class="btn btn-sm btn-outline-light sub-z-next" title="Next slice (towards the glass)"><i class="bi bi-chevron-right"></i></button>
+            <span class="sub-z-value"></span>
+          </div>
+          <div class="sub-bar-group sub-channel-row"><label>Channel</label><div class="sub-channels tv-channels"></div></div>
+          <div class="sub-bar-group"><label title="Darkest shown value (percentile)">Black</label><input type="range" class="form-range sub-lo" min="0" max="20" step="0.1" value="0.1"></div>
+          <div class="sub-bar-group"><label title="Brightest shown value (percentile)">White</label><input type="range" class="form-range sub-hi" min="80" max="100" step="0.1" value="99.9"></div>
+        </div>
+        <section class="sub-results">
+          <h4><i class="bi bi-check2-circle"></i> Result <span class="sub-hint">new files of this image · the originals are never changed</span></h4>
+          <div class="sub-result"></div>
+        </section>
       </div>
 
       <aside class="sub-panel">
@@ -349,18 +366,6 @@ viewer_files (each with .made_by run or None), other_images [(experiment, files)
           <div class="sub-others"></div>
         </section>
         <section class="sub-box">
-          <h4><i class="bi bi-sliders"></i> Display</h4>
-          <div class="sub-line"><label>Slice</label><span class="sub-z-value"></span></div>
-          <div class="sub-line">
-            <button type="button" class="btn btn-sm btn-outline-light sub-z-prev" title="Previous slice (towards slice 1)"><i class="bi bi-chevron-left"></i></button>
-            <input type="range" class="form-range sub-z" min="0" value="0" aria-label="Slice">
-            <button type="button" class="btn btn-sm btn-outline-light sub-z-next" title="Next slice (towards the glass)"><i class="bi bi-chevron-right"></i></button>
-          </div>
-          <div class="sub-channel-row"><div class="sub-channels tv-channels"></div></div>
-          <div class="sub-line"><label title="Darkest shown value (percentile)">Black</label><input type="range" class="form-range sub-lo" min="0" max="20" step="0.1" value="0.1"></div>
-          <div class="sub-line"><label title="Brightest shown value (percentile)">White</label><input type="range" class="form-range sub-hi" min="80" max="100" step="0.1" value="99.9"></div>
-        </section>
-        <section class="sub-box">
           <h4><span class="sub-n sub-n-1">1</span> Mark the substrate</h4>
           <div class="sub-big-row"><span class="sub-big sub-mark-z"></span><span class="sub-hint">first slice of the glass<br>(slice shown now)</span></div>
           {% if can_edit %}<button type="button" class="btn btn-warning btn-sm w-100 sub-mark-btn"><i class="bi bi-flag-fill"></i> Save mark <span class="sub-mark-ratio"></span></button>{% endif %}
@@ -369,30 +374,25 @@ viewer_files (each with .made_by run or None), other_images [(experiment, files)
         <section class="sub-box">
           <h4><span class="sub-n sub-n-2">2</span> Remove substrate slices</h4>
           <div class="sub-plan"></div>
-          {% if can_edit %}
-          <div class="form-check"><input class="form-check-input" type="checkbox" id="sub-siblings" checked><label class="form-check-label" for="sub-siblings">All channels of this image</label></div>
-          <div class="form-check"><input class="form-check-input" type="checkbox" id="sub-entry" checked><label class="form-check-label" for="sub-entry">Record in the notebook</label></div>
-          <button type="button" class="btn btn-sm w-100 sub-remove-btn" disabled><i class="bi bi-scissors"></i> <span>Create new TIFFs</span></button>
-          {% endif %}
-          <div class="sub-hint mt-1">The original files are not changed.</div>
+          {% if can_edit %}<button type="button" class="btn btn-sm w-100 sub-remove-btn" disabled><i class="bi bi-scissors"></i> <span>Create new TIFFs</span></button>{% endif %}
         </section>
         <section class="sub-box">
-          <h4><span class="sub-n sub-n-3">3</span> Remove the first <span class="sub-unit">µm</span> above the glass</h4>
+          <h4><span class="sub-n sub-n-3">3</span> <span>Remove the first <span class="sub-unit">µm</span> above the glass</span></h4>
           <div class="sub-near-plan"></div>
           {% if can_edit %}
           <div class="sub-line sub-near-row"><label for="sub-near-um" title="Keep only the slices at least this far above the first substrate slice">Keep ≥</label>
             <input type="number" class="form-control form-control-sm sub-near-um" id="sub-near-um" min="0.1" max="1000" step="0.5" value="5">
             <span class="sub-hint">µm above the glass</span></div>
-          <div class="form-check"><input class="form-check-input" type="checkbox" id="sub-near-entry" checked><label class="form-check-label" for="sub-near-entry">Record in the notebook</label></div>
           <button type="button" class="btn btn-sm w-100 sub-near-btn" disabled><i class="bi bi-scissors"></i> <span>Create new TIFFs</span></button>
           {% endif %}
-          <div class="sub-hint mt-1">Starts from the files of ②, which are kept.</div>
         </section>
-        <section class="sub-box sub-box-last">
-          <h4><i class="bi bi-check2-circle"></i> Result</h4>
-          <div class="sub-result"></div>
+        {% if can_edit %}
+        <section class="sub-box sub-box-last sub-options">
+          <div class="form-check"><input class="form-check-input" type="checkbox" id="sub-siblings" checked><label class="form-check-label" for="sub-siblings">All channels of this image</label></div>
+          <div class="form-check"><input class="form-check-input" type="checkbox" id="sub-entry" checked><label class="form-check-label" for="sub-entry">Record each step in the notebook</label></div>
           <div class="sub-status"></div>
         </section>
+        {% else %}<div class="sub-status"></div>{% endif %}
       </aside>
     </div>
 

@@ -774,3 +774,21 @@ button.tool-card:hover, button.tool-card:focus-visible { box-shadow: 0 6px 18px 
 @media (min-width: 1200px) { .exp-layout { grid-template-columns: minmax(0, 1fr) 18rem; } }
 @media (min-width: 1800px) { .exp-layout { grid-template-columns: minmax(0, 1fr) 20rem; } }
 .sub-box h4 .sub-unit { text-transform: none; }  /* "µm" must not become "MM" */
+
+/* Substrate tool layout v2 (Lesly 2026-12-21: panel too long, empty space under the views):
+   display controls and results under the views; the right panel only holds the steps. */
+.sub-main { display: flex; flex-direction: column; gap: .6rem; min-width: 0; }
+.sub-bar { display: grid; grid-template-columns: minmax(16rem, 2fr) auto minmax(8rem, 1fr) minmax(8rem, 1fr); gap: .5rem 1.2rem;
+  align-items: center; background: #101c2c; border: 1px solid #22344b; border-radius: .5rem; padding: .5rem .8rem; font-size: .85rem; }
+.sub-bar-group { display: flex; align-items: center; gap: .45rem; min-width: 0; }
+.sub-bar-group label { color: #9fb3c8; flex: none; }
+.sub-bar-group .form-range { flex: 1; min-width: 4rem; }
+.sub-bar-group .sub-z-value { font-weight: 600; color: #fff; min-width: 3.2rem; text-align: right; }
+.sub-bar .sub-channel-row { margin: 0; }
+.sub-results { background: #101c2c; border: 1px solid #22344b; border-radius: .5rem; padding: .6rem .85rem; font-size: .85rem; }
+.sub-results h4 { font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; color: #9fb3c8; margin: 0 0 .45rem;
+  display: flex; align-items: center; gap: .4rem; }
+.sub-results h4 .sub-hint { text-transform: none; letter-spacing: 0; font-weight: 400; margin-left: .4rem; }
+.sub-result { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: .4rem 1.5rem; }
+.sub-options { background: #0d1726; }
+@media (max-width: 1399px) { .sub-bar { grid-template-columns: 1fr 1fr; } }

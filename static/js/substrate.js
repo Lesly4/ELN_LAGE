@@ -92,16 +92,16 @@
       const result = $(".sub-result");
       let html = "";
       if (state?.done) {
-        html += `<div class="sub-result-head"><span class="sub-n sub-n-2">2</span> Without the glass · slices ${escapeHtml(m.kept)}</div>` + files(state.made, state.download_all);
+        html += `<div class="sub-result-col"><div class="sub-result-head"><span class="sub-n sub-n-2">2</span> Without the glass · slices ${escapeHtml(m.kept)}</div>` + files(state.made, state.download_all) + "</div>";
       } else if (state?.older) {
-        html += `<span class="sub-chip sub-chip-todo">② to do again</span> <span class="sub-hint">The mark changed after the last run.</span>`;
+        html += `<div class="sub-result-col"><span class="sub-chip sub-chip-todo">② to do again</span> <span class="sub-hint">The mark changed after the last run.</span></div>`;
       }
       const near = state?.near || {};
       if (near.done) {
         const last = /_z1-(\d+)/.exec(near.made[0].name);
-        html += `<div class="sub-result-head"><span class="sub-n sub-n-3">3</span> ≥ ${near.distance_um} µm above the glass${last ? ` · slices 1–${last[1]}` : ""}</div>` + files(near.made, near.download_all);
+        html += `<div class="sub-result-col"><div class="sub-result-head"><span class="sub-n sub-n-3">3</span> ≥ ${near.distance_um} µm above the glass${last ? ` · slices 1–${last[1]}` : ""}</div>` + files(near.made, near.download_all) + "</div>";
       }
-      result.innerHTML = html || `<span class="sub-hint">Not done yet for this image.</span>`;
+      result.innerHTML = html || `<span class="sub-hint">Nothing yet: save a mark (①), then create the new TIFFs (② and ③).</span>`;
       // badge of this image in the "Choose" picker
       const tile = document.querySelector(`.sub-pick-tile[data-sub-file="${current?.dataset.id}"]`);
       if (tile) {
@@ -145,7 +145,7 @@
       nearBtn.disabled = true;
       status.textContent = "Creating the new TIFF files…";
       const body = new URLSearchParams({ csrfmiddlewaretoken: csrf, file: current.dataset.id, distance: nearUm.value });
-      if ($("#sub-near-entry").checked) body.append("add_entry", "on");
+      if ($("#sub-entry").checked) body.append("add_entry", "on");
       try {
         const r = await fetch(root.dataset.near, { method: "POST", body, credentials: "same-origin",
           headers: { "X-CSRFToken": csrf, Accept: "application/json" } });
